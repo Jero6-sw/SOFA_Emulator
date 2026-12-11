@@ -54,8 +54,6 @@
       <h2>1 · Fichier SOFA</h2>
       <div class="drop" id="dropSofa">Déposer / choisir un fichier <b>.sofa</b></div>
       <input type="file" id="fileSofa" accept=".sofa" hidden>
-      <label class="row" style="margin-top:14px">Distance de rendu <span id="distV">1.00 m</span></label>
-      <input type="range" id="dist" min="0.25" max="2" step="0.05" value="1" disabled>
       <div class="msg" id="msg"></div>
     </div>
 
@@ -68,8 +66,6 @@
         <label><input type="radio" name="srcSel" value="2">C</label>
       </div>
       <canvas id="pad" width="600" height="600"></canvas>
-      <div class="check" style="margin-top:10px"><input type="checkbox" id="interp" checked><label for="interp">Interpoler entre les 3 HRIR les plus proches</label></div>
-      <div class="check"><input type="checkbox" id="flip"><label for="flip">Inverser gauche/droite (si le fichier suit l'azimut horaire)</label></div>
       <div id="srcBlocks"></div>
     </div>
   </div>
@@ -77,8 +73,14 @@
   <div>
     <div class="card">
       <h2>3 · Rendu</h2>
-      <div class="stats" id="stats">En attente des fichiers…</div>
-      <label class="row" style="margin-top:14px">Fréquence d'échantillonnage <span id="srV">auto</span></label>
+      <div class="stats" id="sofaInfo">Fichier .sofa initial : en attente…</div>
+      <label class="row" style="margin-top:14px"><b>Étape 1 · Acquisition du fichier SOFA</b></label>
+      <div class="check" style="margin-top:8px"><input type="checkbox" id="interp" checked><label for="interp">Interpoler entre les 3 HRIR les plus proches</label></div>
+      <div class="check"><input type="checkbox" id="flip"><label for="flip">Inverser gauche/droite (si le fichier suit l'azimut horaire)</label></div>
+      <label class="row" style="margin-top:12px"><b>Étape 2 · Cuisson de proximité</b></label>
+      <div class="stats" style="margin-top:6px">Étagères graves 350 Hz (sphère rigide, Duda &amp; Martens 1998) cuites dans les coefficients — pilotées par la distance de rendu (étape 5).</div>
+      <label class="row" style="margin-top:12px"><b>Étape 3 · Rééchantillonnage</b></label>
+      <label class="row" style="margin-top:8px">Fréquence d'échantillonnage <span id="srV">auto</span></label>
       <select id="srSel">
         <option value="0" selected>Auto (celle du fichier SOFA)</option>
         <option value="32000">32 000 Hz</option>
@@ -86,24 +88,33 @@
         <option value="48000">48 000 Hz</option>
         <option value="96000">96 000 Hz</option>
       </select>
-      <label class="row" style="margin-top:14px">Rééchantillonnage <span id="rsqV">sinc fenêtré</span></label>
+      <label class="row" style="margin-top:14px">Qualité du rééchantillonnage <span id="rsqV">sinc fenêtré</span></label>
       <select id="rsq">
         <option value="sinc" selected>Sinc fenêtré (haute qualité)</option>
         <option value="linear">Linéaire (rapide)</option>
       </select>
-      <label class="row" style="margin-top:14px">Codage des coefficients <span id="precV">float32</span></label>
+      <label class="row" style="margin-top:12px"><b>Étape 4 · Normalisation d'énergie</b></label>
+      <div class="stats" style="margin-top:6px">Énergie unitaire sur les deux oreilles, ILD préservé (automatique, sans réglage).</div>
+      <label class="row" style="margin-top:12px"><b>Étape 5 · Gain de distance</b></label>
+      <label class="row" style="margin-top:8px">Distance de rendu (% de la distance de mesure) <span id="distV">100 %</span></label>
+      <input type="range" id="dist" min="25" max="200" step="5" value="100" disabled>
+      <label class="row" style="margin-top:12px"><b>Étape 6 · Quantification</b></label>
+      <label class="row" style="margin-top:8px">Codage des coefficients <span id="precV">float32</span></label>
       <select id="prec">
         <option value="32" selected>Float 32 bits (IEEE-754, précision native)</option>
         <option value="16">Float 16 bits (IEEE-754 demi-précision)</option>
       </select>
-      <label class="row" style="margin-top:14px">Échantillons par position <span id="nptsV">complet</span></label>
+      <label class="row" style="margin-top:12px"><b>Étape 7 · Troncature temporelle</b></label>
+      <label class="row" style="margin-top:8px">Échantillons par position <span id="nptsV">complet</span></label>
       <input type="number" id="npts" min="0" max="16384" step="1" value="0" disabled>
+      <label class="row" style="margin-top:16px"><b>Caractéristiques finales</b></label>
+      <div class="stats" style="margin-top:6px" id="stats">En attente des fichiers…</div>
       <div style="display:flex;gap:10px;margin-top:16px">
         <button id="play" disabled>▶ Lecture</button>
         <button id="export" class="ghost" disabled>⬇ Exporter WAV</button>
         <button id="csv" class="ghost" disabled>⬇ CSV (toutes positions)</button>
       </div>
-      <div class="kbd">Casque recommandé 🎧 · Glissez sur le cercle pour déplacer la source sélectionnée (A/B/C) · Rotation automatique : case dédiée dans chaque bloc source · Distance de rendu : module Fichier SOFA · Troncature des coefficients : module Rendu.</div>
+      <div class="kbd">Casque recommandé 🎧 · Glissez sur le cercle pour déplacer la source sélectionnée (A/B/C) · Rotation automatique : case dédiée dans chaque bloc source · Chaîne de traitement en 7 étapes avec leurs réglages : module Rendu.</div>
     </div>
     <div class="card" style="margin-top:20px">
       <h2>Notes</h2>
@@ -112,7 +123,7 @@
         · Fichiers HDF5/NetCDF-4 non lus&nbsp;: convertissez avec <code>scipy.io.netcdf</code> ou <code>netCDF4</code> (<code>sofa → netcdf3</code>).<br>
         · Chaque son est mixé en mono, filtré par ses propres HRIR (convolution), puis le mixage des 3 sources sort sur la même paire stéréo.<br>
         · Codage 16 bits&nbsp;: les coefficients sont quantifiés en demi-précision IEEE-754 avant convolution, export WAV et CSV (test d'écoute du codage).<br>
-        · Distance de rendu&nbsp;: modèle paramétrique de proximité (sphère rigide, gain 1/r + étagères graves 350 Hz, Duda &amp; Martens 1998) cuit dans les coefficients — actif en lecture, export WAV et export CSV.<br>
+        · Distance de rendu&nbsp;: modèle paramétrique de proximité (sphère rigide, gain 1/r + étagères graves 350 Hz, Duda &amp; Martens 1998) cuit dans les coefficients — réglée en pourcentage de la distance de mesure (25&nbsp;% à 200&nbsp;%, 100&nbsp;% = rendu neutre) — actif en lecture, export WAV et export CSV.<br>
         · Chaîne de traitement des coefficients en 7 étapes (acquisition, cuisson, rééchantillonnage, normalisation d'énergie, gain de distance, quantification, troncature) — identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.
       </div>
     </div>
@@ -122,7 +133,7 @@
 <script>
 "use strict";
 /* ================= Version affichée en haut à gauche ================= */
-const VERSION="3.1"; // numéro de version GitHub de SOFA_Emulator (V3.1 : troncature temporelle paramétrable)
+const VERSION="3.2"; // numéro de version GitHub de SOFA_Emulator (V3.2 : module Rendu en 7 étapes, distance en pourcentage, défaut de troncature = .sofa)
 const DATE_VERSION="11/12/2026"; // date de publication de cette version
 document.getElementById("ver").innerHTML=`<b>SOFA_Emulator v${VERSION}</b> · ${DATE_VERSION} · SOFA_Emulator`; // badge fixe en haut à gauche
 
@@ -363,6 +374,9 @@ $("fileSofa").onchange=async e=>{ // chargement d'un fichier SOFA
     sofa=parseSofa(await f.arrayBuffer()); // lit tout le fichier en ArrayBuffer puis le parse
     $("dropSofa").classList.add("ok"); // marque visuellement la zone comme chargée
     $("dropSofa").innerHTML=`Fichier SOFA chargé : <b>${f.name}</b>`; // affiche le nom du fichier
+    $("npts").max=Math.max(16384, sofa.N); // le champ de troncature (étape 7) accepte au moins la longueur native du fichier
+    $("npts").value=sofa.N; // défaut de l'étape 7 : le nombre d'échantillons par position défini dans le .sofa (0 = complet)
+    $("nptsV").textContent=sofa.N+" échantillons"; // étiquette de la troncature mise à jour
     updateStats(); // rafraîchit le panneau d'informations
     ensureCtx(); // crée le contexte audio à la fréquence du SOFA
     buildPad(); // construit le cercle de positionnement interactif
@@ -477,8 +491,8 @@ $("prec").onchange=()=>{ // changement de codage des coefficients (float32/float
   if(playing)applyHRIR(); // si lecture en cours : les HRIR sont requantifiés à la nouvelle précision
   updateStats(); // rafraîchit les informations
 };
-$("dist").oninput=()=>{ // distance de rendu : recuit les coefficients de proximité
-  $("distV").textContent=(+$("dist").value).toFixed(2)+" m"; // étiquette de la distance
+$("dist").oninput=()=>{ // distance de rendu (pourcentage de la distance de mesure) : recuit les coefficients de proximité
+  $("distV").textContent=$("dist").value+" %"; // étiquette du pourcentage (100 % = rendu mesuré neutre)
   if(playing)applyHRIR(); // si lecture en cours : les HRIR sont recuits à la nouvelle distance
   updateStats(); // rafraîchit les informations
 };
@@ -489,15 +503,18 @@ $("npts").oninput=()=>{ // échantillons par position : troncature temporelle (�
   updateStats(); // rafraîchit les informations
 };
 document.querySelectorAll('input[name="srcSel"]').forEach(r=>r.onchange=()=>{ active=+r.value; sync(); }); // sélection de la source pilotée par le cercle
-function updateStats(){ // met à jour le panneau d'informations "Rendu"
-  const el=$("stats"); // élément du panneau
-  if(!sofa){ el.textContent="En attente des fichiers…"; return; } // pas encore de SOFA : message d'attente
-  const s=[`SOFA : ${sofa.M} positions × ${sofa.R} oreilles × ${sofa.N} échantillons · ${sofa.sr/1000} kHz`, // ligne 1 : dimensions du jeu
-           `Grille : azimut ${sofa.azMin}°…${sofa.azMax}° · élévation ${sofa.elMin}°…${sofa.elMax}° (convention SOFA)`, // ligne 2 : étendue de la grille
-           `Oreilles : ${sofa.earSwap?"ordre inversé détecté et corrigé via ReceiverPosition":"récepteur 1 = gauche (standard)"}`, // ligne 3 : ordre des oreilles
-           `Coefficients : ${use16()?"float16 (demi-précision IEEE-754)":"float32 (IEEE-754)"}`, // ligne 4 : codage des coefficients choisi
-           `Distance de rendu : ${$("dist").value} m (modèle de proximité : gain 1/r + étagères graves ${FREQ_SHELF} Hz)`, // ligne 5 : distance et modèle de proximité
-           `Troncature : ${((+$("npts").value)||0)>0 ? +$("npts").value+" échantillons par position (fenêtre de sortie)" : "désactivée (coefficients complets)"}`]; // ligne 6 : troncature temporelle
+function updateStats(){ // met à jour le panneau du module Rendu : .sofa initial (début) et caractéristiques finales (fin)
+  const el=$("stats"); // élément du panneau des caractéristiques finales
+  if(!sofa){ el.textContent="En attente des fichiers…"; $("sofaInfo").textContent="Fichier .sofa initial : en attente…"; return; } // pas encore de SOFA : messages d'attente
+  $("sofaInfo").innerHTML=`Fichier .sofa initial : ${sofa.sr} Hz · ${sofa.N} échantillons par position · ${sofa.M} positions × ${sofa.R} récepteurs<br>Grille : azimut ${sofa.azMin}°…${sofa.azMax}° · élévation ${sofa.elMin}°…${sofa.elMax}° (convention SOFA) · ${sofa.earSwap?"récepteur 1 = droite (ordre inversé détecté et corrigé)":"récepteur 1 = gauche (standard)"}`; // paramètres du fichier source, affichés en tête du module
+  const srOut=targetSr(); // fréquence finale après l'étape 3 (rééchantillonnage)
+  const nCook=(srOut!==sofa.sr ? Math.round(sofa.N*srOut/sofa.sr) : sofa.N)+L_SHELF-1; // longueur cuite par l'étape 2 (+ queue d'étagère), éventuellement rééchantillonnée par l'étape 3
+  const nFin=longueurFinale(srOut); // longueur finale après l'étape 7 (troncature)
+  const p=+($("npts").value)||0; // paramètre de troncature de l'étape 7 (0 = complet)
+  const s=[`Sortie : ${srOut} Hz · ${nFin} échantillons par position (${sofa.N} dans le .sofa → ${nCook} cuits/rééchantillonnés${p>0 ? " → "+nFin+" tronqués (étape 7)" : " (complets)"})`, // ligne 1 : caractéristiques finales de la chaîne en 7 étapes
+           `Coefficients : ${use16()?"float16 (demi-précision IEEE-754)":"float32 (IEEE-754)"}`, // ligne 2 : codage des coefficients choisi (étape 6)
+           `Distance de rendu : ${$("dist").value} % de la distance de mesure (modèle : gain 1/r + étagères graves ${FREQ_SHELF} Hz)`, // ligne 3 : distance en pourcentage (étape 5)
+           `Troncature : ${p>0 ? p+" échantillons par position (fondu de sortie en demi-cosinus)" : "désactivée (coefficients complets)"}`]; // ligne 4 : troncature temporelle (étape 7)
   let any=false; // au moins une source chargée ?
   for(let i=0;i<3;i++){ // pour chaque source
     if(!sources[i].loaded) continue; // non chargée : ignorée
@@ -573,6 +590,7 @@ $("flip").onchange=()=>{ if(playing)applyHRIR(); updateStats(); }; // bascule mi
 /* ================= Modèle de proximité paramétrique (sphère rigide, Duda & Martens 1998) ================= */
 const TETE_A=0.0875; // rayon de tête en mètres (sphère rigide, valeur moyenne adulte)
 const R0=1.7; // distance de mesure des HRTF en mètres (référence du gain 1/r : au-delà, aucun gain ajouté)
+function distR(){ return R0*100/(+($("dist").value)||100); } // distance de rendu en mètres : le curseur de l'étape 5 exprime un pourcentage de la distance de mesure R0 (100 % = mesure neutre, 25 % = R0/4, 200 % = 2·R0)
 const K_OMBRE=1.5; // coefficient d'ombre : amplification de l'ILD de proximité (calibrage perceptuel, 1 = géométrie pure)
 const FREQ_SHELF=350; // fréquence de coin des étagères graves en Hz (pleine en dessous, nulle au-dessus de ~1 kHz)
 const L_SHELF=512; // longueur de la réponse impulsionnelle d'étagère en échantillons (~10 ms : le grave est résolu)
@@ -630,7 +648,7 @@ function cuireProximite(Lbuf, Rbuf, azDeg, elDeg, r, sr){ // cuit les étagères
 /* ÉTAPE 1 : acquisition — lecture du fichier SOFA (parseSofa) et HRIR interpolé (getHRIR)          */
 function traiterHRIR(Lbuf, Rbuf, azDeg, elDeg, sr){ // applique les étapes 2 à 7 dans l'ordre ; renvoie {L, R, N}
   /* ÉTAPE 2 — cuisson du modèle de proximité : étagères graves cuites dans les canaux, gain 1/r conservé à part */
-  const prox=cuireProximite(Lbuf, Rbuf, azDeg, elDeg, +($("dist").value), sofa.sr); // étagères conçues à la fréquence native du SOFA (la donnée est à fs SOFA)
+  const prox=cuireProximite(Lbuf, Rbuf, azDeg, elDeg, distR(), sofa.sr); // étagères conçues à la fréquence native du SOFA (la donnée est à fs SOFA), distance issue du pourcentage de l'étape 5
   let L=prox.L, R=prox.R; // canaux cuits : longueur N + L_SHELF - 1 (queue d'étagère)
   /* ÉTAPE 3 — rééchantillonnage : vers la fréquence cible sr si elle diffère de celle du SOFA */
   if(sr!==sofa.sr){ // seulement si la fréquence demandée diffère de celle du fichier
@@ -751,7 +769,7 @@ $("csv").onclick=()=>{ // bouton d'export CSV complet
     use16() ? "# valeurs: float16 IEEE-754 big-endian en hexadecimal (ex. 3c00 = 1.0)" : "# valeurs: float32 IEEE-754 big-endian en hexadecimal (ex. 3f800000 = 1.0)", // format des valeurs selon le sélecteur
     "# coordonnees: azimut/élévation en degres, convention SOFA (azimut antihoraire, 90=gauche)", // convention des coordonnées
     "# canaux: recepteur 1 = "+(sofa.earSwap?"droite (fichier inverse)":"gauche")+", recepteur 2 = "+(sofa.earSwap?"gauche":"droite"), // ordre réel des oreilles
-    "# distance de rendu: "+$("dist").value+" m (modele de proximite parametrique: gain 1/r + etageres graves "+FREQ_SHELF+" Hz, sphere rigide, Duda & Martens 1998)", // distance et modèle de proximité appliqués à toutes les lignes
+    "# distance de rendu: "+$("dist").value+" % de la distance de mesure (modele de proximite parametrique: gain 1/r + etageres graves "+FREQ_SHELF+" Hz, sphere rigide, Duda & Martens 1998)", // distance en pourcentage et modèle de proximité appliqués à toutes les lignes
     "# troncature: "+(((+$("npts").value)||0)>0 ? (+$("npts").value)+" echantillons par position (fondu de sortie en demi-cosinus, "+FEN_TRONC+" echantillons max)" : "desactivee (coefficients complets)"), // étape 7 : troncature temporelle appliquée à toutes les lignes
     "m,azimut_deg,elevation_deg,"+cols.join(","), // ligne d'en-tête des colonnes : indice, azimut, élévation, puis L0..Ln et R0..Rn
   ];
