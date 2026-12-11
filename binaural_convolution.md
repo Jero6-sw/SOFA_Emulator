@@ -50,8 +50,9 @@ flowchart LR
     P --> S["Base SOFA<br/>M positions mesurées"]
     S --> I["Sélection + interpolation<br/>3 points les plus proches"]
     I --> C["Cuisson proximité<br/>étagères graves + gain 1/r"]
-    C --> CL["Convolution gauche<br/>yL = x * hL"]
-    C --> CR["Convolution droite<br/>yR = x * hR"]
+    C --> T["Troncature + fondu<br/>(étape 7, paramètre utilisateur)"]
+    T --> CL["Convolution gauche<br/>yL = x * hL"]
+    T --> CR["Convolution droite<br/>yR = x * hR"]
     X --> CL
     X --> CR
     CL --> G["Gain source<br/>+ normalisation"]
@@ -66,20 +67,32 @@ La convolution directe coûte $N$ multiplications-accumulations (MAC) par échan
 
 $$\text{charge} = 48\,000\ \text{Hz} \times 767 \times 2 \times 3 \approx 221\ \text{MMAC/s}$$
 
+Avec la troncature paramétrable (étape 7), $N$ devient $\min(p,\ 767)$ : à $p = 128$ la charge tombe à ~37 MMAC/s, à $p = 64$ à ~18 MMAC/s — la fenêtre de sortie réduit linéairement le coût de la convolution directe et la taille des blocs FFT de la convolution partitionnée.
+
 La **convolution partitionnée par FFT** (overlap-add / overlap-save) réduit ce coût : pour un noyau $N$ traité par blocs de taille $B$, le coût devient $O(\log B)$ par échantillon. L'efficacité et les contraintes de latence des variantes (uniforme, non uniforme, à délais) sont traitées en détail par [Wefers (2015)](https://doi.org/10.20381/ruor-7651). Règle pratique : la convolution directe est plus efficace pour les très petits noyaux ($N \lesssim 64$), la FFT l'emporte au-delà.
 
-### 2.3 Traitement des coefficients (hors temps réel)
+### 2.3 Traitement des coefficients : chaîne séquentielle en 7 étapes (hors temps réel)
 
-Avant la convolution temps réel, les coefficients subissent une chaîne de préparation (c'est le travail « hors ligne » de l'émulateur) :
+Avant la convolution temps réel, les coefficients subissent une chaîne de préparation **strictement séquentielle** (c'est le travail « hors ligne » de l'émulateur, réalisé par la fonction `traiterHRIR`, identique pour la lecture, l'export WAV et l'export CSV) :
 
 | Étape | Opération | Effet mathématique |
 |---|---|---|
-| 1 | Interpolation 3 points | $h = \sum w_i h_i$ |
-| 2 | Cuisson proximité | $h \leftarrow h * s_{L/R}$ (noyau allongé) |
-| 3 | Rééchantillonnage (si besoin) | sinc fenêtré (Blackman, 65 taps) ou linéaire |
-| 4 | Normalisation d'énergie | $h \leftarrow h / \sqrt{\sum (h_L^2 + h_R^2)}$ (préserve l'ILD) |
-| 5 | Gain de distance | $h \leftarrow g \cdot h$ (après la normalisation) |
-| 6 | Quantification | float16 IEEE-754 aller-retour (test d'écoute) |
+| 1 | **Acquisition du .sofa** | lecture NetCDF-3 (AES69) + interpolation 3 points : $h = \sum w_i h_i$ |
+| 2 | **Cuisson proximité** | $h \leftarrow h * s_{L/R}$ (étagères graves, noyau allongé de $L_{shelf}-1$) |
+| 3 | **Rééchantillonnage** (si besoin) | sinc fenêtré (Blackman, 65 taps) ou linéaire, vers la fréquence cible |
+| 4 | **Normalisation d'énergie** | $h \leftarrow h / \sqrt{\sum (h_L^2 + h_R^2)}$ (énergie unitaire, préserve l'ILD) |
+| 5 | **Gain de distance** | $h \leftarrow g \cdot h$ avec $g = R_0/r$ (appliqué APRÈS la normalisation) |
+| 6 | **Quantification** | float16 IEEE-754 aller-retour si sélectionné (test d'écoute) |
+| 7 | **Troncature temporelle** | nombre d'échantillons par position $p$ fixé par l'utilisateur (module Rendu) : fenêtre plate puis fondu de sortie en demi-cosinus sur $F = \min(16,\ N/4)$ échantillons |
+
+**Détails de l'étape 7 (troncature paramétrable).** L'utilisateur choisit $p$ (« Échantillons par position », module 3 Rendu) ; $p = 0$ ou champ vide signifie « coefficients complets ». Le canal tronqué vaut
+
+$$\tilde{h}(i) = h(i) \cdot w(i), \quad 0 \le i < N = \min(p,\ \text{longueur après étapes 2--3}), \qquad w(i) = \begin{cases} 1 & i < N-F \\ \tfrac{1}{2}\!\left[1 + \cos\!\big(\pi\,\tfrac{i-(N-F)}{F}\big)\right] & i \ge N-F \end{cases}$$
+
+- l'**attaque n'est jamais modifiée** : le début de la HRIR (donc l'ITD et les premières réflexions du pavillon) reste intact, seul un fondu de sortie termine le noyau — c'est ce fondu qui supprime le clic de fin de réponse ;
+- la longueur utile du noyau devient $\min(p,\ N + L_{shelf} - 1)$ après rééchantillonnage éventuel, ce qui réduit proportionnellement la charge de convolution (§2.2) ;
+- raccourcir une HRIR à 256 ou même 128 échantillons est une pratique documentée (les queues de HRIR, sous le seuil d'audibilité, sont négligeables) : voir le cours pyfar/TU Berlin sur le traitement des HRTF ([pyfar OER](https://pyfar-oer.readthedocs.io/en/latest/oer/courses/Virtual_Acoustic_Reality_TUB/hrtf_processing/hrtf_processing.html), section *HRTF processing*, « HRIRs shortened to 256 or even 128 samples ») ;
+- **remarque de précision** : l'étape 7 opérant APRÈS la quantification (ordre de la chaîne), le fondu multiplie des valeurs déjà float16 et le résultat peut sortir d'un demi-pas de la grille ($\le 1$ LSB) sans être ré-quantifié — c'est un compromis assumé pour garder les 7 étapes strictement distinctes ; en float32 l'effet est négligeable.
 
 ---
 
@@ -100,6 +113,8 @@ GainNode (gain utilisateur + gain du mixage)
 ```
 
 Points clés de l'implémentation :
+
+- **chaîne unique `traiterHRIR`** : les étapes 2 à 7 du §2.3 (cuisson, rééchantillonnage, normalisation, gain, quantification, troncature) sont réalisées par une seule fonction, appelée à l'identique par la **lecture audio** (`hrirBuffer`), l'**export WAV** et l'**export CSV** — les trois sorties sont donc garanties cohérentes entre elles ; l'étape 1 (acquisition/interpolation) est assurée par `getHRIR` ;
 
 - **un convolveur par source** (A, B, C), noyau stéréo installé via `conv.buffer = buf` ;
 - **`normalize=false`** : la normalisation d'énergie est faite à la main à l'étape 4 du §2.3, pour préserver l'ILD entre oreilles ;
@@ -193,7 +208,8 @@ Une seule engine FFT (radix-2/radix-4, IP fournisseur), un multiplieur complexe 
 - Wefers, F. (2015). *Partitioned Convolution Algorithms for Real-Time Auralization.* Logos Verlag. DOI 10.20381/ruor-7651 (convolution partitionnée : overlap-add/save, latence/charge).
 - Møller, H., Sørensen, M. F., Hammershøi, D., & Jensen, C. B. (1995). *Transfer characteristics of headphones measured on human ears.* JASA 98(1) ; et Møller et al. (1996), *Binaural technique: Do we need individual recordings?* JAES 44(4/5) (individualisation, restitution casque).
 - Complément du dépôt : [modele_parametrique_de_proximite.md](modele_parametrique_de_proximite.md) (modèle de proximité, Duda & Martens 1998, Brungart 1999).
+- pyfar — Open Educational Resources, TU Berlin. *HRTF processing* (traitement des HRTF : fenêtrage, raccourcissement des HRIR à 256/128 échantillons) — [pyfar-oer.readthedocs.io](https://pyfar-oer.readthedocs.io/en/latest/oer/courses/Virtual_Acoustic_Reality_TUB/hrtf_processing/hrtf_processing.html) (fondement de l'étape 7 : la queue d'une HRIR peut être tronquée sans perte audible).
 
 ---
 
-*L'émulateur applique ce traitement dans `SOFA_Emulator.html` (fonctions `getHRIR`, `cuireProximite`, `hrirBuffer`, `startGraph`, `applyHRIR`), chaque ligne de script commentée en français. Le CSV hexadécimal exporté (float32/float16) constitue un vecteur de test « golden model » pour toute réalisation DSP/FPGA.*
+*L'émulateur applique ce traitement dans `SOFA_Emulator.html` (fonctions `getHRIR`/étape 1 puis `traiterHRIR`/étapes 2–7, `hrirBuffer`, `startGraph`, `applyHRIR`), chaque ligne de script commentée en français. La chaîne en 7 étapes est partagée par la lecture, l'export WAV et l'export CSV. Le CSV hexadécimal exporté (float32/float16, longueur tronquée ou complète) constitue un vecteur de test « golden model » pour toute réalisation DSP/FPGA.*
