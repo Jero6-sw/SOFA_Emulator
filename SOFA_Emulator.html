@@ -96,12 +96,14 @@
         <option value="32" selected>Float 32 bits (IEEE-754, précision native)</option>
         <option value="16">Float 16 bits (IEEE-754 demi-précision)</option>
       </select>
+      <label class="row" style="margin-top:14px">Échantillons par position <span id="nptsV">complet</span></label>
+      <input type="number" id="npts" min="0" max="16384" step="1" value="0" disabled>
       <div style="display:flex;gap:10px;margin-top:16px">
         <button id="play" disabled>▶ Lecture</button>
         <button id="export" class="ghost" disabled>⬇ Exporter WAV</button>
         <button id="csv" class="ghost" disabled>⬇ CSV (toutes positions)</button>
       </div>
-      <div class="kbd">Casque recommandé 🎧 · Glissez sur le cercle pour déplacer la source sélectionnée (A/B/C) · Rotation automatique : case dédiée dans chaque bloc source · Distance de rendu : module Fichier SOFA.</div>
+      <div class="kbd">Casque recommandé 🎧 · Glissez sur le cercle pour déplacer la source sélectionnée (A/B/C) · Rotation automatique : case dédiée dans chaque bloc source · Distance de rendu : module Fichier SOFA · Troncature des coefficients : module Rendu.</div>
     </div>
     <div class="card" style="margin-top:20px">
       <h2>Notes</h2>
@@ -110,7 +112,8 @@
         · Fichiers HDF5/NetCDF-4 non lus&nbsp;: convertissez avec <code>scipy.io.netcdf</code> ou <code>netCDF4</code> (<code>sofa → netcdf3</code>).<br>
         · Chaque son est mixé en mono, filtré par ses propres HRIR (convolution), puis le mixage des 3 sources sort sur la même paire stéréo.<br>
         · Codage 16 bits&nbsp;: les coefficients sont quantifiés en demi-précision IEEE-754 avant convolution, export WAV et CSV (test d'écoute du codage).<br>
-        · Distance de rendu&nbsp;: modèle paramétrique de proximité (sphère rigide, gain 1/r + étagères graves 350 Hz, Duda &amp; Martens 1998) cuit dans les coefficients — actif en lecture, export WAV et export CSV.
+        · Distance de rendu&nbsp;: modèle paramétrique de proximité (sphère rigide, gain 1/r + étagères graves 350 Hz, Duda &amp; Martens 1998) cuit dans les coefficients — actif en lecture, export WAV et export CSV.<br>
+        · Chaîne de traitement des coefficients en 7 étapes (acquisition, cuisson, rééchantillonnage, normalisation d'énergie, gain de distance, quantification, troncature) — identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.
       </div>
     </div>
   </div>
@@ -119,7 +122,7 @@
 <script>
 "use strict";
 /* ================= Version affichée en haut à gauche ================= */
-const VERSION="3.0"; // numéro de version GitHub de SOFA_Emulator (V3.0 : distance de rendu + modèle de proximité)
+const VERSION="3.1"; // numéro de version GitHub de SOFA_Emulator (V3.1 : troncature temporelle paramétrable)
 const DATE_VERSION="11/12/2026"; // date de publication de cette version
 document.getElementById("ver").innerHTML=`<b>SOFA_Emulator v${VERSION}</b> · ${DATE_VERSION} · SOFA_Emulator`; // badge fixe en haut à gauche
 
@@ -479,6 +482,12 @@ $("dist").oninput=()=>{ // distance de rendu : recuit les coefficients de proxim
   if(playing)applyHRIR(); // si lecture en cours : les HRIR sont recuits à la nouvelle distance
   updateStats(); // rafraîchit les informations
 };
+$("npts").oninput=()=>{ // échantillons par position : troncature temporelle (étape 7) pilotée par l'utilisateur
+  const p=+($("npts").value)||0; // paramètre : 0 ou champ vide/invalide = pas de troncature (complet)
+  $("nptsV").textContent = p>0 ? p+" échantillons" : "complet"; // étiquette du champ
+  if(playing)applyHRIR(); // si lecture en cours : les noyaux sont recalculés avec la nouvelle longueur
+  updateStats(); // rafraîchit les informations
+};
 document.querySelectorAll('input[name="srcSel"]').forEach(r=>r.onchange=()=>{ active=+r.value; sync(); }); // sélection de la source pilotée par le cercle
 function updateStats(){ // met à jour le panneau d'informations "Rendu"
   const el=$("stats"); // élément du panneau
@@ -487,7 +496,8 @@ function updateStats(){ // met à jour le panneau d'informations "Rendu"
            `Grille : azimut ${sofa.azMin}°…${sofa.azMax}° · élévation ${sofa.elMin}°…${sofa.elMax}° (convention SOFA)`, // ligne 2 : étendue de la grille
            `Oreilles : ${sofa.earSwap?"ordre inversé détecté et corrigé via ReceiverPosition":"récepteur 1 = gauche (standard)"}`, // ligne 3 : ordre des oreilles
            `Coefficients : ${use16()?"float16 (demi-précision IEEE-754)":"float32 (IEEE-754)"}`, // ligne 4 : codage des coefficients choisi
-           `Distance de rendu : ${$("dist").value} m (modèle de proximité : gain 1/r + étagères graves ${FREQ_SHELF} Hz)`]; // ligne 5 : distance et modèle de proximité
+           `Distance de rendu : ${$("dist").value} m (modèle de proximité : gain 1/r + étagères graves ${FREQ_SHELF} Hz)`, // ligne 5 : distance et modèle de proximité
+           `Troncature : ${((+$("npts").value)||0)>0 ? +$("npts").value+" échantillons par position (fenêtre de sortie)" : "désactivée (coefficients complets)"}`]; // ligne 6 : troncature temporelle
   let any=false; // au moins une source chargée ?
   for(let i=0;i<3;i++){ // pour chaque source
     if(!sources[i].loaded) continue; // non chargée : ignorée
@@ -566,6 +576,7 @@ const R0=1.7; // distance de mesure des HRTF en mètres (référence du gain 1/r
 const K_OMBRE=1.5; // coefficient d'ombre : amplification de l'ILD de proximité (calibrage perceptuel, 1 = géométrie pure)
 const FREQ_SHELF=350; // fréquence de coin des étagères graves en Hz (pleine en dessous, nulle au-dessus de ~1 kHz)
 const L_SHELF=512; // longueur de la réponse impulsionnelle d'étagère en échantillons (~10 ms : le grave est résolu)
+const FEN_TRONC=16; // longueur maximale du fondu de sortie de la troncature (demi-cosinus, jamais d'attaque modifiée)
 function distOreilles(azDeg, elDeg, r){ // distances exactes source-oreille par géométrie 3D (x=avant, y=droite, z=haut)
   const u=sphToUnit(azDeg, elDeg); // vecteur unitaire de la direction source (convention UI)
   const px=r*u[0], py=r*u[1], pz=r*u[2]; // position cartésienne de la source à distance r
@@ -615,28 +626,57 @@ function cuireProximite(Lbuf, Rbuf, azDeg, elDeg, r, sr){ // cuit les étagères
   return { L:cuirCanal(Lbuf, iL, 1), R:cuirCanal(Rbuf, iR, 1), g:Math.pow(10, c.gain/20) }; // canaux cuits + gain 1/r séparé
 }
 
-/* ---- HRIR → convolveurs Web Audio (un par source) ---- */
-function hrirBuffer(azDeg, elDeg, sr){ // construit l'AudioBuffer stéréo du HRIR d'une source (à la fréquence sr du contexte)
-  const hr=getHRIR(azDeg, elDeg, $("interp").checked); // HRIR de la position demandée
-  const prox=cuireProximite(hr.L, hr.R, azDeg, elDeg, +$("dist").value, sr); // canaux cuits par le modèle de proximité (distance du curseur global)
-  let L=prox.L, R=prox.R, N=L.length; // canaux cuits et longueur allongée par la queue d'étagère
-  if(sr!==sofa.sr){ // si la fréquence du contexte diffère de celle du SOFA
-    L=resampleHRIR(prox.L, N, sr); // canal gauche rééchantillonné (linéaire ou sinc selon l'option)
-    R=resampleHRIR(prox.R, N, sr); // canal droit rééchantillonné
-    N=L.length; // nouvelle longueur effective
+/* ================= Chaîne de traitement des coefficients : 7 étapes séquentielles ================= */
+/* ÉTAPE 1 : acquisition — lecture du fichier SOFA (parseSofa) et HRIR interpolé (getHRIR)          */
+function traiterHRIR(Lbuf, Rbuf, azDeg, elDeg, sr){ // applique les étapes 2 à 7 dans l'ordre ; renvoie {L, R, N}
+  /* ÉTAPE 2 — cuisson du modèle de proximité : étagères graves cuites dans les canaux, gain 1/r conservé à part */
+  const prox=cuireProximite(Lbuf, Rbuf, azDeg, elDeg, +($("dist").value), sofa.sr); // étagères conçues à la fréquence native du SOFA (la donnée est à fs SOFA)
+  let L=prox.L, R=prox.R; // canaux cuits : longueur N + L_SHELF - 1 (queue d'étagère)
+  /* ÉTAPE 3 — rééchantillonnage : vers la fréquence cible sr si elle diffère de celle du SOFA */
+  if(sr!==sofa.sr){ // seulement si la fréquence demandée diffère de celle du fichier
+    L=resampleHRIR(L, L.length, sr); // canal gauche rééchantillonné (sinc fenêtré ou linéaire selon le sélecteur)
+    R=resampleHRIR(R, R.length, sr); // canal droit rééchantillonné
   }
-  const buf=ctx.createBuffer(2,N,sr); // AudioBuffer stéréo
-  const Lf=new Float32Array(N), Rf=new Float32Array(N); // tampons Float32
-  let e=0; for(let i=0;i<N;i++){ Lf[i]=L[i]; Rf[i]=R[i]; e+=L[i]*L[i]+R[i]*R[i]; } // copie et calcul de l'énergie totale L+R
-  const gn=1/Math.sqrt(Math.max(e,1e-12)); // gain de normalisation (énergie unité, préserve l'ILD entre oreilles)
-  for(let i=0;i<N;i++){ Lf[i]*=gn; Rf[i]*=gn; } // applique la normalisation aux deux canaux
-  for(let i=0;i<N;i++){ Lf[i]*=prox.g; Rf[i]*=prox.g; } // applique le gain de distance 1/r APRÈS la normalisation (sinon celle-ci l'annulerait)
+  /* ÉTAPE 4 — normalisation d'énergie : énergie unitaire sur L+R, préserve l'ILD entre oreilles */
+  let e=0; for(let i=0;i<L.length;i++) e+=L[i]*L[i]+R[i]*R[i]; // énergie totale des deux canaux
+  const gn=1/Math.sqrt(Math.max(e,1e-12)); // gain de normalisation (garde-fou anti-division-par-zéro)
+  for(let i=0;i<L.length;i++){ L[i]*=gn; R[i]*=gn; } // application du gain aux deux canaux
+  /* ÉTAPE 5 — gain de distance 1/r : appliqué APRÈS la normalisation (sinon celle-ci l'annulerait) */
+  for(let i=0;i<L.length;i++){ L[i]*=prox.g; R[i]*=prox.g; } // gain linéaire du modèle de proximité (distance du curseur global)
+  /* ÉTAPE 6 — quantification : float16 IEEE-754 aller-retour si sélectionné (float32 : réalisée à l'écriture) */
   if(use16()){ // si le sélecteur demande le codage float16
-    for(let i=0;i<N;i++){ Lf[i]=quant16(Lf[i]); Rf[i]=quant16(Rf[i]); } // quantification aller-retour en demi-précision (le convolveur reçoit les coefficients tels que stockés en float16)
+    for(let i=0;i<L.length;i++){ L[i]=quant16(L[i]); R[i]=quant16(R[i]); } // les coefficients deviennent exactement leurs valeurs float16
   }
+  /* ÉTAPE 7 — troncature temporelle : nombre d'échantillons par position choisi par l'utilisateur */
+  const p=+($("npts").value)||0; // paramètre du module Rendu : 0 ou champ vide/invalide = pas de troncature (complet)
+  if(p>0){ // troncature demandée
+    const N=Math.min(p, L.length); // longueur finale (bornée par la longueur réellement disponible)
+    const F=Math.min(FEN_TRONC, Math.max(1, N>>2)); // longueur du fondu de sortie (demi-cosinus, bornée à N/4)
+    const Lt=new Float64Array(N), Rt=new Float64Array(N); // tampons des canaux tronqués
+    for(let i=0;i<N;i++){ // pour chaque échantillon conservé
+      const w = i>=N-F ? 0.5*(1+Math.cos(Math.PI*(i-(N-F))/F)) : 1; // fenêtre : plate puis fondu de sortie (l'attaque n'est JAMAIS modifiée)
+      Lt[i]=L[i]*w; Rt[i]=R[i]*w; // application de la fenêtre aux deux canaux
+    }
+    return {L:Lt, R:Rt, N}; // canaux tronqués et fenêtrés
+  }
+  return {L, R, N:L.length}; // pas de troncature : coefficients complets
+}
+function longueurFinale(sr){ // longueur d'un canal après cuisson (étape 2), rééchantillonnage (étape 3) et troncature (étape 7)
+  const n = (sr!==sofa.sr ? Math.round(sofa.N*sr/sofa.sr) : sofa.N) + L_SHELF - 1; // longueur cuite, éventuellement rééchantillonnée
+  const p=+($("npts").value)||0; // paramètre de troncature de l'utilisateur (0 = complet)
+  return p>0 ? Math.min(p, n) : n; // longueur finale réellement jouée/exportée
+}
+
+/* ---- HRIR → convolveurs Web Audio (un par source) ---- */
+function hrirBuffer(azDeg, elDeg, sr){ // construit l'AudioBuffer stéréo du HRIR d'une source (chaîne des 7 étapes)
+  const hr=getHRIR(azDeg, elDeg, $("interp").checked); // ÉTAPE 1 — acquisition : HRIR interpolé (3 points les plus proches) depuis le SOFA
+  const t=traiterHRIR(hr.L, hr.R, azDeg, elDeg, sr); // ÉTAPES 2 à 7 — cuisson, rééchantillonnage, normalisation, gain, quantification, troncature
+  const buf=ctx.createBuffer(2,t.N,sr); // AudioBuffer stéréo de la longueur finale
+  const Lf=new Float32Array(t.N), Rf=new Float32Array(t.N); // tampons Float32 (l'écriture effectue l'arrondi float32)
+  for(let i=0;i<t.N;i++){ Lf[i]=t.L[i]; Rf[i]=t.R[i]; } // copie des coefficients traités
   buf.copyToChannel(Lf,0); // canal 0 = gauche
   buf.copyToChannel(Rf,1); // canal 1 = droite
-  return {buf}; // AudioBuffer prêt pour le ConvolverNode
+  return {buf}; // AudioBuffer prêt pour le ConvolverNode (convolution inchangée)
 }
 function applyHRIR(){ // remplace à chaud les noyaux de convolution de toutes les sources
   if(!sofa)return; // rien à faire sans SOFA
@@ -699,8 +739,7 @@ $("csv").onclick=()=>{ // bouton d'export CSV complet
   const {M,N,R}=sofa; // raccourcis de dimensions
   const srOut=targetSr(); // fréquence d'échantillonnage cible (sélecteur)
   const resampled = srOut!==sofa.sr; // vrai si les coefficients doivent être rééchantillonnés
-  const Nr = resampled ? Math.round(N*srOut/sofa.sr) : N; // longueur d'un canal après rééchantillonnage (avant cuisson)
-  const Nc = Nr + L_SHELF - 1; // nombre de coefficients par canal cuit : rééchantillonné + queue d'étagère de proximité
+  const Nc = longueurFinale(srOut); // longueur d'un canal après les étapes 2, 3 et 7 (en-têtes CSV)
   const cols=[]; // entêtes de colonnes de coefficients
   for(let n=0;n<Nc;n++)cols.push(`L${n}`); // colonnes du canal gauche
   for(let n=0;n<Nc;n++)cols.push(`R${n}`); // colonnes du canal droit
@@ -713,23 +752,18 @@ $("csv").onclick=()=>{ // bouton d'export CSV complet
     "# coordonnees: azimut/élévation en degres, convention SOFA (azimut antihoraire, 90=gauche)", // convention des coordonnées
     "# canaux: recepteur 1 = "+(sofa.earSwap?"droite (fichier inverse)":"gauche")+", recepteur 2 = "+(sofa.earSwap?"gauche":"droite"), // ordre réel des oreilles
     "# distance de rendu: "+$("dist").value+" m (modele de proximite parametrique: gain 1/r + etageres graves "+FREQ_SHELF+" Hz, sphere rigide, Duda & Martens 1998)", // distance et modèle de proximité appliqués à toutes les lignes
-    "m,azimut_deg,elevation_deg,"+cols.join(",") // ligne d'en-tête CSV
+    "# troncature: "+(((+$("npts").value)||0)>0 ? (+$("npts").value)+" echantillons par position (fondu de sortie en demi-cosinus, "+FEN_TRONC+" echantillons max)" : "desactivee (coefficients complets)"), // étape 7 : troncature temporelle appliquée à toutes les lignes
+    "m,azimut_deg,elevation_deg,"+cols.join(","), // ligne d'en-tête des colonnes : indice, azimut, élévation, puis L0..Ln et R0..Rn
   ];
   for(let m=0;m<M;m++){ // pour chaque position mesurée
     const base=m*R*N; // offset de la mesure m dans le tableau plat [M][R][N]
     const row=[m, sofa.azs[m], sofa.els[m]]; // colonnes : indice, azimut, élévation
-    const prox=correctionsProximite(-sofa.azs[m], sofa.els[m], +$("dist").value); // corrections de proximité de la position m (azimut UI = -azimut SOFA, antihoraire)
-    const iL=shelfIR(shelfBiquad(prox.cL, FREQ_SHELF, srOut), L_SHELF); // RI d'étagère de l'oreille gauche
-    const iR=shelfIR(shelfBiquad(prox.cR, FREQ_SHELF, srOut), L_SHELF); // RI d'étagère de l'oreille droite
-    const gProx=Math.pow(10, prox.gain/20); // gain de distance 1/r en linéaire
-    const iGauche=sofa.earSwap?1:0; // indice du canal correspondant à l'oreille gauche (échange si le fichier est inversé)
-    for(let r=0;r<R;r++){ // pour chaque canal (oreille)
-      const chRaw=new Float64Array(N); // tampon du canal brut
-      for(let n=0;n<N;n++) chRaw[n]=sofa.hrir[base+r*N+n]; // extraction du canal
-      const ch = resampled ? resampleHRIR(chRaw, N, srOut) : chRaw; // coefficients rééchantillonnés (ou bruts)
-      const chP = cuirCanal(ch, r===iGauche?iL:iR, gProx); // canal cuit : étagère de son oreille + gain de distance
-      for(let n=0;n<chP.length;n++) row.push(hex(chP[n])); // ajout des valeurs en hexadécimal (float32 ou float16 selon le sélecteur)
-    }
+    const iGauche=sofa.earSwap?1:0; // indice du canal du fichier correspondant à l'oreille gauche (échange si le fichier est inversé)
+    const L0=new Float64Array(N), R0=new Float64Array(N); // ÉTAPE 1 — acquisition : canaux bruts de la position m
+    for(let n=0;n<N;n++){ L0[n]=sofa.hrir[base+iGauche*N+n]; R0[n]=sofa.hrir[base+(1-iGauche)*N+n]; } // extraction des oreilles gauche et droite réelles
+    const t=traiterHRIR(L0, R0, -sofa.azs[m], sofa.els[m], srOut); // ÉTAPES 2 à 7 — la même chaîne que la lecture et l'export WAV (azimut UI = -azimut SOFA)
+    for(let n=0;n<t.N;n++) row.push(hex(t.L[n])); // canal gauche en hexadécimal (float32 ou float16 selon le sélecteur : étape 6)
+    for(let n=0;n<t.N;n++) row.push(hex(t.R[n])); // canal droit en hexadécimal
     lines.push(row.join(",")); // ajout de la ligne CSV
   }
   const blob=new Blob([lines.join("\n")],{type:"text/csv"}); // assemblage du fichier texte
@@ -748,7 +782,7 @@ $("export").onclick=async ()=>{ // bouton d'export du rendu spatialisé
   const sr=ctx.sampleRate; // fréquence du rendu
   let maxLen=0; // durée de la plus longue source (durée du mixage : chaque source boucle sur sa propre longueur)
   for(const s of sources) if(s.loaded) maxLen=Math.max(maxLen, s.buf.length); // longueur maximale parmi les sources chargées
-  const off=new OfflineAudioContext(2, Math.ceil(maxLen+sofa.N+L_SHELF), sr); // contexte hors ligne stéréo (durée du plus long wav + queue de convolution + queue d'étagère de proximité)
+  const off=new OfflineAudioContext(2, Math.ceil(maxLen+longueurFinale(sr)), sr); // contexte hors ligne stéréo (durée du plus long wav + queue du noyau réellement joué)
   const master=off.createGain(); master.gain.value=0.5; master.connect(off.destination); // gain maître du mixage hors ligne
   for(let i=0;i<3;i++){ // pour chaque source chargée
     if(!sources[i].loaded) continue; // source absente : ignorée
@@ -780,7 +814,7 @@ $("export").onclick=async ()=>{ // bouton d'export du rendu spatialisé
 };
 function refreshButtons(){ // active/désactive les boutons selon l'état
   const ok=sofa && sources.some(s=>s.loaded); // lecture et export WAV : SOFA + au moins une source
-  $("play").disabled=!ok; $("export").disabled=!ok; $("dist").disabled=!sofa; // lecture, WAV, distance de rendu (SOFA requis)
+  $("play").disabled=!ok; $("export").disabled=!ok; $("dist").disabled=!sofa; $("npts").disabled=!sofa; // lecture, WAV, distance, troncature (SOFA requis)
   for(let i=0;i<3;i++) $("rot"+i).disabled=!(sofa && sources[i].loaded); // chaque case de rotation : SOFA + son de cette source
   $("csv").disabled=!sofa; // l'export CSV ne nécessite que le SOFA
 }
