@@ -1,0 +1,199 @@
+# Convolution binaurale — principe, traitement mathématique et implémentations
+
+**SOFA_Emulator** · 11/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+
+Ce document détaille la convolution binaurale telle qu'utilisée par l'émulateur : principe physique et mathématique, synoptique général du traitement, implémentation en **JavaScript/Web Audio** (celle du fichier `SOFA_Emulator.html`), et volet **DSP/FPGA** pour une éventuelle réalisation matérielle.
+
+---
+
+## 1. Principe
+
+### 1.1 Le problème physique
+
+Une onde sonore émise par une source traverse la tête, le torse et le pavillon de l'auditeur avant d'atteindre chaque tympan. Ce chemin acoustique se comporte comme un **filttre linéaire invariant dans le temps** (LTI) : il atténue et retarde certaines fréquences différemment pour chaque oreille selon la direction de la source. Mesuré dans une chambre anéchoïque avec des micros placés dans les conduits auditifs, ce filtre a pour réponse impulsionnelle la **HRIR** (*Head-Related Impulse Response*), paire de signaux $(h_L, h_R)$ typiquement de 128 à 1024 échantillons.
+
+La convolution binaurale consiste à **rejouer ce filtrage sur un son sec** : si $x(n)$ est le signal mono de la source, le signal à écouter au casque est
+
+$$y_L(n) = \sum_{k=0}^{N-1} h_L(k)\, x(n-k) \qquad y_R(n) = \sum_{k=0}^{N-1} h_R(k)\, x(n-k)$$
+
+Le cerveau retrouve la direction à partir des différences entre $y_L$ et $y_R$ (ITD, ILD, spectre de pavillon). C'est la technique établie par [Wightman & Kistler (1989)](https://pubs.aip.org/asa/jasa/article-abstract/85/2/858/807019/Headphone-simulation-of-free-field-listening-I?redirectedFrom=fulltext) et revue par [Møller (1992)](https://www.sciencedirect.com/science/article/pii/0003682X9290046U).
+
+### 1.2 Le domaine fréquentiel
+
+La convolution temporelle est un produit dans le domaine fréquentiel :
+
+$$y = x * h \quad \Longleftrightarrow \quad Y(f) = X(f)\, H(f)$$
+
+où $H(f)$ est la **HRTF** (*Head-Related Transfer Function*), transformée de Fourier de la HRIR. Les deux vues sont équivalentes : la HRTF est la version fréquentielle (gain et phase par fréquence), la HRIR la version temporelle (utilisée pour la convolution).
+
+### 1.3 La dimension spatiale
+
+La HRIR dépend de la position de la source $(\theta, \varphi, r)$. Une base HRTF (SOFA) fournit $M$ positions mesurées ; pour une position quelconque, l'émulateur :
+
+1. **interpole** les 3 mesures les plus proches (pondération inverse de la distance angulaire) :
+
+$$h(\theta,\varphi) = \sum_{i \in \{\text{3 plus proches}\}} w_i\, h_i \qquad w_i = \frac{1/(d_i + \varepsilon)}{\sum_j 1/(d_j + \varepsilon)}$$
+
+2. applique le **modèle de proximité paramétrique** (voir [modele_parametrique_de_proximite.md](modele_parametrique_de_proximite.md)) : étagères graves $s_L, s_R$ cuites dans la HRIR et gain de distance $g$ :
+
+$$h^{cuit}_{L/R} = h_{L/R} * s_{L/R}, \qquad y_{L/R} = g \cdot (x * h^{cuit}_{L/R})$$
+
+---
+
+## 2. Synoptique général du traitement mathématique
+
+### 2.1 Chaîne complète
+
+```mermaid
+flowchart LR
+    X["Son sec mono<br/>x(n)"] --> P["Position (az, el)<br/>+ distance"]
+    P --> S["Base SOFA<br/>M positions mesurées"]
+    S --> I["Sélection + interpolation<br/>3 points les plus proches"]
+    I --> C["Cuisson proximité<br/>étagères graves + gain 1/r"]
+    C --> CL["Convolution gauche<br/>yL = x * hL"]
+    C --> CR["Convolution droite<br/>yR = x * hR"]
+    X --> CL
+    X --> CR
+    CL --> G["Gain source<br/>+ normalisation"]
+    CR --> G
+    G --> M["Mixage maître<br/>(3 sources A/B/C)"]
+    M --> O["Sortie stéréo casque<br/>(yL, yR)"]
+```
+
+### 2.2 Complexité et voie rapide FFT
+
+La convolution directe coûte $N$ multiplications-accumulations (MAC) par échantillon et par canal. Pour un noyau $N = 767$ (HRIR 256 cuite par l'étagère de 512) en stéréo et 3 sources :
+
+$$\text{charge} = 48\,000\ \text{Hz} \times 767 \times 2 \times 3 \approx 221\ \text{MMAC/s}$$
+
+La **convolution partitionnée par FFT** (overlap-add / overlap-save) réduit ce coût : pour un noyau $N$ traité par blocs de taille $B$, le coût devient $O(\log B)$ par échantillon. L'efficacité et les contraintes de latence des variantes (uniforme, non uniforme, à délais) sont traitées en détail par [Wefers (2015)](https://doi.org/10.20381/ruor-7651). Règle pratique : la convolution directe est plus efficace pour les très petits noyaux ($N \lesssim 64$), la FFT l'emporte au-delà.
+
+### 2.3 Traitement des coefficients (hors temps réel)
+
+Avant la convolution temps réel, les coefficients subissent une chaîne de préparation (c'est le travail « hors ligne » de l'émulateur) :
+
+| Étape | Opération | Effet mathématique |
+|---|---|---|
+| 1 | Interpolation 3 points | $h = \sum w_i h_i$ |
+| 2 | Cuisson proximité | $h \leftarrow h * s_{L/R}$ (noyau allongé) |
+| 3 | Rééchantillonnage (si besoin) | sinc fenêtré (Blackman, 65 taps) ou linéaire |
+| 4 | Normalisation d'énergie | $h \leftarrow h / \sqrt{\sum (h_L^2 + h_R^2)}$ (préserve l'ILD) |
+| 5 | Gain de distance | $h \leftarrow g \cdot h$ (après la normalisation) |
+| 6 | Quantification | float16 IEEE-754 aller-retour (test d'écoute) |
+
+---
+
+## 3. Implémentation JavaScript / Web Audio (celle de l'émulateur)
+
+### 3.1 Architecture
+
+L'émulateur délègue la convolution temps réel au **`ConvolverNode`** du Web Audio API ([spécification W3C](https://www.w3.org/TR/webaudio/)), un nœud natif compilé qui applique en interne la convolution partitionnée par FFT :
+
+```text
+BufferSource (WAV, boucle)
+      │
+ConvolverNode (noyau = HRIR cuite, normalize=false)
+      │
+GainNode (gain utilisateur + gain du mixage)
+      │
+   mixage maître ──► sortie stéréo
+```
+
+Points clés de l'implémentation :
+
+- **un convolveur par source** (A, B, C), noyau stéréo installé via `conv.buffer = buf` ;
+- **`normalize=false`** : la normalisation d'énergie est faite à la main à l'étape 4 du §2.3, pour préserver l'ILD entre oreilles ;
+- **remplacement à chaud** : `applyHRIR()` change le noyau pendant la lecture (rotation, distance, rééchantillonnage, précision) ; le navigateur bascule au quantum de rendu suivant (128 échantillons), **sans fondu**, d'où les clics documentés dans `Craquements.md` ;
+- **export WAV** : le même graphe est reconstruit dans un `OfflineAudioContext` (rendu plus rapide que temps réel, déterministe) ;
+- **convolution logicielle naïve** : la cuisson (`cuirCanal`) utilise la convolution directe $O(N \cdot L)$ en `Float64Array`, car elle opère sur 767 × 512 valeurs, une fois par changement de position (pas de contrainte temps réel).
+
+### 3.2 Spécificités numériques
+
+Le Web Audio travaille en **float32** : l'émulateur écrit les coefficients en `Float32Array` (`copyToChannel`) et, pour le test d'écoute float16, applique la quantification aller-retour IEEE-754 demi-précision **avant** l'installation dans le convolveur (étape 6 du §2.3) : le CSV hexadécimal exporté correspond exactement au signal joué.
+
+---
+
+## 4. Implémentation DSP / FPGA
+
+Pour un produit embarqué (casque actif, barre spatiale, FPGA audio), la même chaîne se réalise soit en **logiciel DSP**, soit en **matériel FPGA**. Le budget de calcul est identique au §2.2 (≈ 221 MMAC/s pour 3 sources), très confortable pour les composants modernes.
+
+### 4.1 DSP logiciel (SHARC, TI C6000, Cortex-M7/A avec CMSIS-DSP)
+
+Architecture type par blocs (traitement par interruption audio de 64–128 échantillons) :
+
+```text
+I2S / TDM ──► DMA ──► tampon circulaire x[n]
+                             │
+              ┌──────────────┴──────────────┐
+              │   FIR stéréo par source     │
+              │   y = Σ b_k · x[n−k]        │
+              └──────────────┬──────────────┘
+                             │
+              double tampon des noyaux (ping-pong)
+                             │
+                    mixage + sortie I2S
+```
+
+- **FIR direct** pour de courts noyaux : filtres FIR de CMSIS-DSP (`arm_fir_f32`), SIMD 32 bits, un canal par instance ; le noyau stéréo 767 taps × 6 canaux ≈ 221 MMAC/s reste faible pour un Cortex-M7 à 600 MHz avec MAC SIMD double ;
+- **convolution partitionnée** pour économiser l'énergie : FFT réelle (`arm_rfft_fast_f32`) de taille 1024–2048, overlap-add uniforme ([Wefers, 2015](https://doi.org/10.20381/ruor-7651)) ; latence ajoutée = 1 bloc (ex. 512/48 000 = 10,7 ms) ;
+- **changement de noyau sans clic** : **double tampon (ping-pong)** du noyau : le nouveau noyau est écrit dans la banque inactive puis basculé atomiquement au prochain bloc — équivalent matériel du crossfade recommandé pour le `ConvolverNode` ;
+- **arithmétique** : float32 (SHARC natif), ou virgule fixe Q31 avec accumulateur 64/80 bits (Blackfin, Cortex-M4) ; la quantification float16 de l'émulateur trouve son équivalent fixe dans le choix Q1.15/Q1.31 et l'arrondi au plus proche pair.
+
+### 4.2 FPGA (Xilinx/AMD, Intel/Altera)
+
+Deux stratégies, du plus simple au plus efficace :
+
+**a) FIR parallèle systolique (latence minimale)**
+
+Chaque tap est une cellule MAC (registre + multiplieur) chaînée ; le pipeline traite **un échantillon par cycle d'horloge** :
+
+```text
+x(n) ─►[z⁻¹]─►[z⁻¹]─► ... ─►[z⁻¹]──   (ligne à retard, BRAM ou registres)
+        │       │              │
+       ×b₀     ×b₁    ...      ×b₇₆₆    (DSP slices)
+        │       │              │
+        +───────+──── ... ──────+      (arbre additif) ──► y(n)
+```
+
+- charge d'horloge : à 48 kHz, un noyau de 767 taps réclame 767 × 48 000 ≈ **37 MMAC/s par canal**, soit ~74 MMAC/s stéréo : **une seule tranche DSP (ex. DSP48E2, 1 MAC/cycle à 400 MHz) suffit par canal**, les 6 canaux tenant dans 6 tranches, ou une tranche time-multiplexée à 450 MHz ;
+- latence : quelques cycles (pipeline), aucun bloc : **convolution transparente** (zéro latence algorithmique) ;
+- ressources type pour 3 sources stéréo : ~6 tranches DSP, quelques BRAM pour les noyaux (767 × 2 × 16 bits ≈ 3 ko/source), LUT modestes ;
+
+**b) Convolution partitionnée par FFT (surface minimale)**
+
+Une seule engine FFT (radix-2/radix-4, IP fournisseur), un multiplieur complexe et une RAM : le coût passe de $O(N)$ à $O(\log N)$ par échantillon au prix d'une latence d'un bloc et d'un contrôle plus complexe (overlap-add, twiddle, ordonnancement). Réservé aux grands noyaux (BRIR de salle, $N$ en milliers de taps).
+
+**Points de conception FPGA communs :**
+
+- **virgule fixe** : entrée I2S en Q1.31 (ou Q1.15), coefficients en Q1.15/Q1.31, accumulation 48 bits native DSP48, saturation + arrondi en sortie ; la dynamique est maîtrisée par la même normalisation d'énergie que l'émulateur (§2.3) ;
+- **stockage des noyaux** : BRAM double port, **double banc (ping-pong)** pour la mise à jour à chaud sans clic (même problématique que le remplacement de `conv.buffer`) ;
+- **flux audio** : I2S/TDM8 entrée, latence de mesure en échantillons (pas en blocs) pour la variante parallèle — précieuse pour le suivi de rotation en temps réel ;
+- **ordre de bit exact** : si l'objectif est de répliquer l'émulateur bit à bit, la quantification float16 du CSV (étape 6) doit être remplacée par le même arrondi IEEE-754 demi-précision avant troncature fixe — c'est le sens du CSV hexadécimal exporté : servir de vecteur de test (golden model) pour le DSP/FPGA.
+
+### 4.3 Ordre de grandeur comparatif
+
+| | Convolveur Web Audio | DSP logiciel (Cortex-M7) | FPGA FIR parallèle |
+|---|---|---|---|
+| Arithmétique | float32 (FFT partitionnée) | float32 SIMD | fixe Q1.31, acc. 48 bits |
+| Charge (3 src., N=767) | native navigateur | ~221 MMAC/s ≈ 40 % d'un cœur 600 MHz | 6 tranches DSP @ ~400 MHz |
+| Latence de convolution | ~1 quantum (2,7 ms) + file | 1 bloc (0,3–10 ms) | quelques cycles (< 1 µs) |
+| Changement de noyau | à chaud, sans fondu (clics) | ping-pong sans clic | ping-pong sans clic |
+| Déterminisme | non (planification navigateur) | temps réel mou | strict (cycles fixes) |
+
+---
+
+## 5. Sources
+
+- Wightman, F. L., & Kistler, D. J. (1989). *Headphone simulation of free-field listening. I: Stimulus synthesis.* JASA 85(2), 858–867. DOI 10.1121/1.397557 — [lien éditeur](https://pubs.aip.org/asa/jasa/article-abstract/85/2/858/807019/Headphone-simulation-of-free-field-listening-I?redirectedFrom=fulltext) (fondation de la synthèse par convolution HRIR ; partie II : *Psychophysical validation*, 868–878, DOI 10.1121/1.397558)
+- Møller, H. (1992). *Fundamentals of binaural technology.* Applied Acoustics 36(3/4), 171–218. DOI 10.1016/0003-682X(92)90046-U — [ScienceDirect](https://www.sciencedirect.com/science/article/pii/0003682X9290046U), [PDF](https://vbn.aau.dk/files/54564101/Moller_1992.pdf)
+- Blauert, J. *Spatial Hearing: The Psychophysics of Human Sound Localization.* MIT Press, 2ᵉ éd. 1997 (cadre psychoacoustique ILD/ITD/pavillon).
+- Begault, D. R. (1994). *3-D Sound for Virtual Reality and Audio Productions.* AES / Morgan Kaufmann (synthèse binaurale appliquée, conventions sphériques).
+- AES69-2015 (rév. 2020). *AES standard for file exchange: Spatial acoustic data file format (SOFA)* — [AES](https://aes2.org/publications/standards/) (format lu par l'émulateur).
+- W3C. *Web Audio API* — [spec](https://www.w3.org/TR/webaudio/) (`ConvolverNode`, `OfflineAudioContext`).
+- Wefers, F. (2015). *Partitioned Convolution Algorithms for Real-Time Auralization.* Logos Verlag. DOI 10.20381/ruor-7651 (convolution partitionnée : overlap-add/save, latence/charge).
+- Møller, H., Sørensen, M. F., Hammershøi, D., & Jensen, C. B. (1995). *Transfer characteristics of headphones measured on human ears.* JASA 98(1) ; et Møller et al. (1996), *Binaural technique: Do we need individual recordings?* JAES 44(4/5) (individualisation, restitution casque).
+- Complément du dépôt : [modele_parametrique_de_proximite.md](modele_parametrique_de_proximite.md) (modèle de proximité, Duda & Martens 1998, Brungart 1999).
+
+---
+
+*L'émulateur applique ce traitement dans `SOFA_Emulator.html` (fonctions `getHRIR`, `cuireProximite`, `hrirBuffer`, `startGraph`, `applyHRIR`), chaque ligne de script commentée en français. Le CSV hexadécimal exporté (float32/float16) constitue un vecteur de test « golden model » pour toute réalisation DSP/FPGA.*
