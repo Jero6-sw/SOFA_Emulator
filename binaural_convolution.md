@@ -81,11 +81,11 @@ Avant la convolution temps réel, les coefficients subissent une chaîne de pré
 | 2 | **Cuisson proximité** | $h \leftarrow h * s_{L/R}$ (étagères graves, noyau allongé de $L_{shelf}-1$) |
 | 3 | **Rééchantillonnage** (si besoin) | sinc fenêtré (Blackman, 65 taps) ou linéaire, vers la fréquence cible |
 | 4 | **Normalisation d'énergie** | $h \leftarrow h / \sqrt{\sum (h_L^2 + h_R^2)}$ (énergie unitaire, préserve l'ILD) |
-| 5 | **Gain de distance** | $h \leftarrow g \cdot h$ avec $g = R_0/r$ (appliqué APRÈS la normalisation) |
+| 5 | **Gain de distance** | $h \leftarrow g \cdot h$ avec $g = R_0/r$ (appliqué APRÈS la normalisation) ; réglage utilisateur : pourcentage de la distance de mesure, 25 % à 200 % (100 % = rendu neutre, $r = R_0 \cdot 100/p$) |
 | 6 | **Quantification** | float16 IEEE-754 aller-retour si sélectionné (test d'écoute) |
 | 7 | **Troncature temporelle** | nombre d'échantillons par position $p$ fixé par l'utilisateur (module Rendu) : fenêtre plate puis fondu de sortie en demi-cosinus sur $F = \min(16,\ N/4)$ échantillons |
 
-**Détails de l'étape 7 (troncature paramétrable).** L'utilisateur choisit $p$ (« Échantillons par position », module 3 Rendu) ; $p = 0$ ou champ vide signifie « coefficients complets ». Le canal tronqué vaut
+**Détails de l'étape 7 (troncature paramétrable).** L'utilisateur choisit $p$ (« Échantillons par position », module 3 Rendu) ; par défaut, au chargement d'un fichier, $p$ prend la valeur définie dans le .sofa ($p = N$, la longueur native mesurée) ; $p = 0$ ou champ vide signifie « coefficients complets ». Le canal tronqué vaut
 
 $$\tilde{h}(i) = h(i) \cdot w(i), \quad 0 \le i < N = \min(p,\ \text{longueur après étapes 2--3}), \qquad w(i) = \begin{cases} 1 & i < N-F \\ \tfrac{1}{2}\!\left[1 + \cos\!\big(\pi\,\tfrac{i-(N-F)}{F}\big)\right] & i \ge N-F \end{cases}$$
 
