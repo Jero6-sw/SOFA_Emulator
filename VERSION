@@ -1,2 +1,2 @@
-"4.6"
-version 4.6 : moteur de convolution FIR maison en AudioWorklet, miroir exact de l'implémentation DSP/FPGA — banc actif et banc cible, coefficients chargés un par un, fondu par blocs de 128 échantillons, repli ConvolverNode — 12/12/2026
+"4.7"
+version 4.7 : correction de régression — le processeur FIR est réenregistré à chaque contexte audio recréé par le sélecteur de fréquence, création défensive du nœud worklet — 12/12/2026
