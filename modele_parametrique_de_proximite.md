@@ -1,8 +1,8 @@
 # Modèle paramétrique de proximité — considérations physiques et mathématiques
 
-**SOFA_Emulator v3.7** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v3.8** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
-Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V3.7) : curseur « Distance de rendu » (pourcentage) de l'étape 2 du module Rendu, actif en lecture, en export WAV et en export CSV ; le gain 1/r de l'étape 6 est neutralisable séparément par sa case à cocher.
+Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V3.8) : curseur « Distance de rendu » (pourcentage) de l'étape 2 du module Rendu, actif en lecture, en export WAV et en export CSV ; le gain 1/r de l'étape 6 est neutralisable séparément par sa case à cocher.
 
 ---
 
