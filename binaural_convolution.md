@@ -1,6 +1,6 @@
 # Convolution binaurale — principe, traitement mathématique et implémentations
 
-**SOFA_Emulator v3.6** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v3.7** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
 Ce document détaille la convolution binaurale telle qu'utilisée par l'émulateur : principe physique et mathématique, synoptique général du traitement, implémentation en **JavaScript/Web Audio** (celle du fichier `SOFA_Emulator.html`), et volet **DSP/FPGA** pour une éventuelle réalisation matérielle.
 
@@ -78,11 +78,11 @@ Avant la convolution temps réel, les coefficients subissent une chaîne de pré
 | Étape | Opération | Effet mathématique |
 |---|---|---|
 | 1 | **Acquisition du .sofa** | lecture NetCDF-3 (AES69) + interpolation 3 points : $h = \sum w_i h_i$ |
-| 2 | **[Prétraitement proximité](modele_parametrique_de_proximite.md)** | $h \leftarrow h * s_{L/R}$ (filtres de proximité des graves intégrés par convolution, noyau allongé de $L_{prox}-1$) |
+| 2 | **[Prétraitement proximité](modele_parametrique_de_proximite.md)** | $h \leftarrow h * s_{L/R}$ (filtres de proximité des graves intégrés par convolution, noyau allongé de $L_{prox}-1$ ; pilotés par le curseur de distance, interface : étape 2 du module Rendu) |
 | 3 | **Rééchantillonnage** (si besoin) | sinc fenêtré (Blackman, 65 taps) ou linéaire, vers la fréquence cible |
 | 4 | **Troncature temporelle** | nombre d'échantillons par position $p$ fixé par l'utilisateur (module Rendu) : fenêtre plate puis fondu de sortie en demi-cosinus sur $F = \min(16,\ N/4)$ échantillons ; aucun fenêtrage si $p$ atteint ou dépasse la longueur disponible |
 | 5 | **Normalisation d'énergie** | $h \leftarrow h / \sqrt{\sum (h_L^2 + h_R^2)}$, calculée sur la **longueur finale** (après troncature) : énergie unitaire quel que soit $p$, ILD préservé, amplitude constante |
-| 6 | **Gain de distance** | $h \leftarrow g \cdot h$ avec $g = R_0/r$, appliqué APRÈS la normalisation (sinon celle-ci l'annulerait) ; réglage utilisateur : pourcentage de 1 % à 200 %, distance $r$ = pourcentage/100 (1 % = test de dégradation en extrême proche, corrections bornées à ±15 dB ; 100 % = réglage par défaut des versions précédentes) ; gain neutralisable par case à cocher du module Rendu (l'étape reste présente, gain unitaire, chaîne inchangée à 7 étapes) |
+| 6 | **Gain de distance** | $h \leftarrow g \cdot h$ avec $g = R_0/r$, appliqué APRÈS la normalisation (sinon celle-ci l'annulerait) ; distance réglée par le même curseur que l'étape 2 : pourcentage de 1 % à 200 %, distance $r$ = pourcentage/100 (1 % = test de dégradation en extrême proche, corrections bornées à ±15 dB ; 100 % = réglage par défaut des versions précédentes) ; gain neutralisable par case à cocher du module Rendu (interface : étape 6 ; l'étape reste présente, gain unitaire, chaîne inchangée à 7 étapes) |
 | 7 | **Quantification** | float16 IEEE-754 aller-retour si sélectionné, en DERNIER : toutes les valeurs sont exactement sur la grille (lecture, WAV et CSV identiques) |
 
 **Détails de l'étape 4 (troncature paramétrable) et de l'ordre de la chaîne.** L'utilisateur choisit $p$ (« Échantillons par position », module 3 Rendu) ; par défaut, au chargement d'un fichier, $p$ prend la valeur définie dans le .sofa ($p = N$, la longueur native mesurée) ; $p = 0$ ou champ vide signifie « coefficients complets ». Le canal tronqué vaut
@@ -159,6 +159,7 @@ Points clés de l'implémentation :
 - **`normalize=false`** : la normalisation d'énergie est faite à la main à l'étape 5 du §2.3, pour préserver l'ILD entre oreilles ;
 - **remplacement à chaud** : `applyHRIR()` change le noyau pendant la lecture (rotation, distance, rééchantillonnage, précision) ; le navigateur bascule au quantum de rendu suivant (128 échantillons), **sans fondu**, d'où les clics documentés dans `Craquements.md` ;
 - **export WAV** : le même graphe est reconstruit dans un `OfflineAudioContext` (rendu plus rapide que temps réel, déterministe) ;
+- **analyse spectrale temps réel (module 4)** : un `AnalyserNode` (FFT 4096, lissage 75 %) est branché après le mixage maître (`master → analyseur → destination`) et alimente un bargraph de 64 barres logarithmiques (30 Hz à 16 kHz, −80 à 0 dB) avec capuchons de maximum glissant sur 3 s (maintien puis chute à 20 dB/s) ; il est transparent pour le son et absent du graphe d'export WAV/CSV ;
 - **convolution logicielle naïve** : le prétraitement (`pretraiterCanal`) utilise la convolution directe $O(N \cdot L)$ en `Float64Array`, car il opère sur 767 × 512 valeurs, une fois par changement de position (pas de contrainte temps réel).
 
 ### 3.2 Spécificités numériques
