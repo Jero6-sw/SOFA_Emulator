@@ -1,8 +1,8 @@
 # Modèle paramétrique de proximité — considérations physiques et mathématiques
 
-**SOFA_Emulator v4.0** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v4.1** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
-Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V4.0) : curseur « Distance de rendu » (pourcentage) de l'étape 2 du module Rendu, actif en lecture, en export WAV et en export CSV ; le gain 1/r de l'étape 6 est neutralisable séparément par sa case à cocher.
+Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V4.1) : curseur « Distance de rendu » (pourcentage) de l'étape 2 du module Rendu, actif en lecture, en export WAV et en export CSV ; le gain 1/r de l'étape 6 est neutralisable séparément par sa case à cocher.
 
 ---
 
@@ -167,7 +167,7 @@ Le rendu hors ligne (`OfflineAudioContext`) passe par le même `hrirBuffer()` : 
 |---|---|---|
 | `TETE_A` ($a$) | 0,0875 m | rayon de tête ; mesurable sur le maillage 3D du sujet (HUTUBS) |
 | `R0` | 1,7 m | distance de mesure de la HRTF ; **à ajuster selon le fichier utilisé** (HUTUBS ≈ 1,7 m, vérifier la documentation du jeu ; l'erreur n'affecte que le gain global, pas l'ILD) |
-| `K_OMBRE` ($K$) | 1,5 | coefficient d'ombre : bouton de calibrage perceptuel (1 = géométrie pure, 2–2,5 = données de Brungart) |
+| `K_OMBRE` ($K$) | 1,5 | coefficient d'ombre : **réglable au curseur de l'étape 2 depuis la V4.1** (0 à 3, défaut 1,5 ; 1 = géométrie pure, 2–2,5 = données de Brungart) |
 | `FREQ_PROX` ($f_0$) | 350 Hz | fréquence de transition du filtre de proximité (correction pleine en dessous, nulle au-dessus de ~1 kHz) |
 | `L_PROX` | 512 échant. | longueur de la queue de correction de proximité (~10,7 ms à 48 kHz) |
 | borne | ±15 dB | plafond de sécurité de chaque correction |
