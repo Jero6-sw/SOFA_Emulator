@@ -1,0 +1,60 @@
+{
+  "test": "Structure du fichier publié (V4.5)",
+  "passes": 8,
+  "echecs": 0,
+  "mesures": {
+    "lignesScript": 956,
+    "ids": 42,
+    "erreurSyntaxe": ""
+  },
+  "cas": [
+    {
+      "nom": "syntaxe du script compilable par new Function",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "nombre de blocs d'étape dans le module Rendu",
+      "attendu": 7,
+      "obtenu": 7,
+      "ok": true
+    },
+    {
+      "nom": "aucun identifiant dupliqué dans le fichier",
+      "attendu": 42,
+      "obtenu": 42,
+      "ok": true
+    },
+    {
+      "nom": "présence des cases et curseurs attendus (égalisation 2a, lissage V4.5, rotation, 7 étapes)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "case de lissage placée APRÈS la case de rotation automatique (blocs source)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "case de lissage cochée par défaut (module anti-craquements actif au chargement)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "nombre de lignes de script sans commentaire (tolérances documentées)",
+      "attendu": 0,
+      "obtenu": 0,
+      "ok": true
+    },
+    {
+      "nom": "constante VERSION du script",
+      "attendu": "4.5",
+      "obtenu": "4.5",
+      "ok": true
+    }
+  ]
+}
