@@ -157,6 +157,7 @@
       <div class="stats" style="margin:0 0 6px 0">Bargraph stéréo temps réel du mixage en sortie : 64 barres logarithmiques de 30 Hz à 16 kHz, échelle de −80 à 0 dB, canal gauche en bleu et canal droit en orange — capuchons blancs : maximum de chaque barre sur les 3 dernières secondes (maintien 3 s puis chute à 20 dB/s). L'analyse est branchée après le mixage maître : elle n'altère ni le son, ni les exports WAV/CSV.</div>
       <canvas id="spec" width="340" height="240" style="width:100%;height:240px;background:#0d1524;border-radius:8px"></canvas>
       <div class="stats" style="margin-top:8px" id="metriques">Métriques ITD / ILD : en attente d'un fichier SOFA…</div>
+      <div class="stats" style="margin-top:8px" id="moteurInfo">Moteur de rendu · A : — · B : — · C : —</div>
       <button id="play2" disabled>▶ Lecture</button>
     </div>
 </div>
@@ -168,18 +169,27 @@
         · Chaque son est mixé en mono, filtré par ses propres HRIR (convolution), puis le mixage des 3 sources sort sur la même paire stéréo.<br>
         · Codage 16 bits&nbsp;: les coefficients sont quantifiés en demi-précision IEEE-754 avant convolution, export WAV et CSV (test d'écoute du codage).<br>
         · Distance de rendu&nbsp;: modèle paramétrique de proximité (sphère rigide, gain 1/r + filtres de proximité des graves à 350 Hz appliqués à phase nulle, Duda &amp; Martens 1998) intégré aux coefficients par prétraitement — réglée en pourcentage de la distance de mesure au curseur de l'étape 2 (1&nbsp;% à 200&nbsp;%, 100&nbsp;% = distance de mesure de la HRTF&nbsp;: point neutre exact, gain 1/r nul et filtres inactifs, décocher la case de l'étape 6 n'y change rien&nbsp;; 1&nbsp;% permettant de tester la dégradation en extrême proche, toutes les corrections restant bornées à ±15&nbsp;dB) — coefficient d'ombre K réglable au second curseur de l'étape 2 (défaut 1,5 ; 1 = géométrie pure, 2–2,5 = données de Brungart) — gain 1/r neutralisable par la case à cocher de l'étape 6 — actif en lecture, export WAV et export CSV.<br>
-        · Analyse spectrale temps réel (module 4)&nbsp;: bargraph stéréo du mixage en sortie (30 Hz à 16 kHz, −80 à 0 dB, canal gauche en bleu et canal droit en orange) avec maxima glissants sur 3 s, bouton lecture/stop dupliqué sous le bargraph et métriques ITD / ILD de la source sélectionnée recalculées à 300 Hz et 1 kHz (signe + : avance ou niveau supérieur à l'oreille gauche) — purement visuelles, sans effet sur le son ni sur les exports.<br>
+        · Analyse spectrale temps réel (module 4)&nbsp;: bargraph stéréo du mixage en sortie (30 Hz à 16 kHz, −80 à 0 dB, canal gauche en bleu et canal droit en orange) avec maxima glissants sur 3 s, bouton lecture/stop dupliqué sous le bargraph et métriques ITD / ILD de la source sélectionnée recalculées à 300 Hz et 1 kHz (signe + : avance ou niveau supérieur à l'oreille gauche) — purement visuelles, sans effet sur le son ni sur les exports&nbsp;; depuis la V4.9, la ligne « Moteur de rendu » affiche le moteur réellement utilisé par chaque source (FIR maison ou ConvolverNode de repli), remise à zéro à l'arrêt.<br>
         · Chaîne de traitement des coefficients en 7 étapes (acquisition, prétraitement 2a égalisation en champ diffus + 2b filtres de proximité, rééchantillonnage, troncature temporelle, normalisation d'énergie, gain de distance, quantification) — la normalisation est calculée sur la longueur finale vers une énergie de 2 (unitaire par oreille en moyenne), l'amplitude reste donc constante quel que soit le nombre d'échantillons et la sortie stéréo est au niveau de l'entrée mono envoyée direct sur les deux oreilles&nbsp;; identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.<br>
         · Niveau de sortie depuis la V4.3&nbsp;: gain maître du mixage à l'unité (plus de marge de saturation) et case « Activer la spatialisation » à l'étape 1 — décochée, chaque son mono est envoyé direct sur les deux oreilles (noyau identité, l'export WAV suit, l'export CSV est désactivé)&nbsp;: référence exacte du même fichier joué par un player, pour comparer à l'écoute.<br>
         · Bouton « Position aléatoire » par source (V4.8)&nbsp;: tire azimut et élévation uniformes dans leurs plages (±180°, ±90°) et applique la direction immédiatement, pendant ou hors lecture&nbsp;; grisé tant que la source n'est pas chargée et pendant la rotation automatique de cette source (la rotation garde la main sur l'azimut).<br>
         · Moteur de convolution FIR maison depuis la V4.6&nbsp;: en lecture, le ConvolverNode est remplacé par un AudioWorklet qui réplique exactement l'implémentation visée en DSP/FPGA (convolution directe, banc de coefficients actif + banc cible, historique d'entrée jamais réinitialisé) — les nouveaux coefficients sont chargés un par un dans le banc cible sans toucher au rendu, puis le banc actif converge bloc par bloc (fondu de 32 blocs de 128 échantillons ≈ 85 ms, case « Fondu des coefficients » par source sous la rotation, reprise depuis l'état courant si une nouvelle cible arrive en cours de transition, coefficients intermédiaires quantifiés sur la grille float16 du sélecteur de précision)&nbsp;; plus aucune réinitialisation du moteur à chaque changement de noyau&nbsp;: les craquements disparaissent&nbsp;; case décochée = bascule directe de la banque au bloc suivant (le comportement du FPGA actuel) — elle aussi propre, car les craquements historiques venaient de la reconstruction du ConvolverNode, pas du saut de coefficients&nbsp;; si l'AudioWorklet est indisponible (contexte non sécurisé ou vieux navigateur), repli automatique sur le ConvolverNode historique à bascule directe&nbsp;; depuis la V4.7, le moteur est réenregistré à chaque changement de fréquence d'échantillonnage (le contexte audio est recréé) et la création du nœud est défensive&nbsp;; exports WAV/CSV inchangés (mêmes coefficients cibles)&nbsp;: voir binaural_convolution.md.
       </div>
     </div>
+<div class="card" style="margin-top:20px">
+  <h2>Compatibilités</h2>
+      <div class="stats" style="margin:0">
+        · Le support dépend du <b>moteur de navigateur, pas du système</b>&nbsp;: Windows, macOS, Linux et Android sont couverts dès que le navigateur l'est — le fichier est un HTML unique, sans installation ni plugin.<br>
+        · Moteur FIR maison (AudioWorklet)&nbsp;: navigateur récent requis — Chrome/Edge 66+/79+, Firefox 76+, Safari 14.1+ (donc iOS 14.5+ et macOS récents), Samsung Internet et WebView Android modernes.<br>
+        · Repli automatique ConvolverNode&nbsp;: navigateur plus ancien, ou page servie en HTTP non sécurisé (l'AudioWorklet exige un contexte sécurisé) — mêmes coefficients, même son, mais bascule directe sans fondu&nbsp;; le moteur réellement utilisé par chaque source est affiché en lecture dans le module 4 (V4.9).<br>
+        · Réserves pratiques&nbsp;: sur iOS/Android, le navigateur exige un geste utilisateur avant toute sortie audio (le clic sur « ▶ Lecture » suffit)&nbsp;; en configuration pleine (3 sources, coefficients complets, ≈ 221 MMAC/s), un vieux mobile peut peiner — la troncature de l'étape 4 et la réduction du nombre de sources ramènent la charge à un niveau confortable pour le mobile.<br>
+      </div>
+    </div>
 
 <script>
 "use strict";
 /* ================= Version affichée en haut à gauche ================= */
-const VERSION="4.8"; // numéro de version GitHub de SOFA_Emulator (V4.8 : bouton « Position aléatoire » par source, azimut et élévation tirés au hasard, grisé pendant la rotation automatique de la source)
+const VERSION="4.9"; // numéro de version GitHub de SOFA_Emulator (V4.9 : bloc Compatibilités sous les Notes, indicateur du moteur de rendu — FIR maison ou ConvolverNode — par source dans le module 4)
 const DATE_VERSION="12/12/2026"; // date de publication de cette version
 document.getElementById("ver").innerHTML=`<b>SOFA_Emulator v${VERSION}</b> · ${DATE_VERSION} · SOFA_Emulator`; // badge fixe en haut à gauche
 
@@ -983,11 +993,20 @@ async function basculeLecture(){ // bascule lecture/stop partagée par les deux 
   firOK=await initierMoteurFIR(); // V4.6 : unique tentative de chargement du moteur FIR maison — firOK vrai = AudioWorklet, faux = repli ConvolverNode
   startGraph(); // construction du graphe multi-sources
   playing=true; majBoutonsLecture(); // état global et libellés des deux boutons
+  majMoteur(); // V4.9 : affiche le moteur réellement utilisé par chaque source (FIR maison ou repli)
   updateStats(); // rafraîchit les informations
 }
 function majBoutonsLecture(){ // met à jour le libellé des deux boutons lecture/stop selon l'état
   const t=playing?"⏸ Stop":"▶ Lecture"; // libellé courant selon l'état de lecture
   $("play").textContent=t; $("play2").textContent=t; // bouton de la carte 1 et doublon du module 4, toujours synchrones
+}
+function majMoteur(){ // affiche le moteur de rendu RÉELLEMENT utilisé par chaque source (V4.9) : FIR maison ou ConvolverNode de repli
+  const t=[0,1,2].map(i=>{ // pour chaque source A, B, C
+    const n=nodes[i]; // nœud de la source dans le graphe de lecture courant
+    if(!n) return "ABC"[i]+" : —"; // pas de graphe : source non chargée ou lecture arrêtée
+    return "ABC"[i]+" : "+(n.fir?"FIR maison":"ConvolverNode (repli)"); // AudioWorklet noyau-fir ou convolveur historique, selon le nœud actif
+  });
+  $("moteurInfo").textContent="Moteur de rendu · "+t.join(" · "); // ligne d'état du module 4
 }
 $("play").onclick=basculeLecture; $("play2").onclick=basculeLecture; // les deux boutons déclenchent la même bascule
 function stop(){ // arrêt propre de toutes les lectures
@@ -996,7 +1015,7 @@ function stop(){ // arrêt propre de toutes les lectures
     if(nodes[i]&&nodes[i].fir){ try{nodes[i].fir.port.postMessage({arret:true});}catch{} } // V4.6 : libère les bancs et l'historique du moteur maison de cette source
     nodes[i]=null; // libère la référence
   }
-  playing=false; majBoutonsLecture(); // état et libellés des deux boutons lecture/stop
+  playing=false; majBoutonsLecture(); majMoteur(); // état, libellés des deux boutons et indicateur de moteur remis à zéro lecture/stop
 }
 /* ---- gestionnaires de rotation indépendante : une case par source A/B/C ---- */
 for(let i=0;i<3;i++){ // pour chaque source (A, B, C)
