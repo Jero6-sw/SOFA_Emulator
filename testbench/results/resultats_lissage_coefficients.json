@@ -1,0 +1,121 @@
+{
+  "test": "Lissage temporel des coefficients (V4.5)",
+  "passes": 19,
+  "echecs": 0,
+  "cas": [
+    {
+      "nom": "case décochée : affectation directe du tampon cible",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "case décochée : aucune minuterie programmée",
+      "attendu": 0,
+      "obtenu": 0,
+      "ok": true
+    },
+    {
+      "nom": "case décochée : la génération a tout de même avancé (les transitions antérieures sont invalidées)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "hors lecture : affectation directe du tampon cible",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "fondu : le noyau précédent reste en place au départ (aucune installation immédiate)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "fondu : 8 minuteries programmées",
+      "attendu": 8,
+      "obtenu": 8,
+      "ok": true
+    },
+    {
+      "nom": "fondu : cadence des paliers 12, 24, …, 96 ms",
+      "attendu": "12,24,36,48,60,72,84,96",
+      "obtenu": "12,24,36,48,60,72,84,96",
+      "ok": true
+    },
+    {
+      "nom": "fondu : le dernier palier installe le tampon cible EXACT (identité de référence)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "fondu : état de transition remis au repos à la fin",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "palier 4 : α = 0,5 → fusion exacte du canal gauche (0,5·10 + 0,5·0)",
+      "attendu": 5,
+      "obtenu": 5,
+      "ok": true
+    },
+    {
+      "nom": "palier 4 : canal droit fusionné (0,5·20 + 0,5·0)",
+      "attendu": 10,
+      "obtenu": 10,
+      "ok": true
+    },
+    {
+      "nom": "palier 4 : padding du noyau précédent plus court (0,5·0 + 0,5·7 = 3,5)",
+      "attendu": 3.5,
+      "obtenu": 3.5,
+      "ok": true
+    },
+    {
+      "nom": "palier 1 : α₁ = 0,5·(1−cos(π/8)) — démarrage à pente nulle (tolérance float32)",
+      "attendu": 0.03806023374435663,
+      "obtenu": 0.03806018829345703,
+      "ok": true
+    },
+    {
+      "nom": "interruption : les paliers aboutissent à la nouvelle cible EXACTE",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "interruption : le fondu repart du DERNIER ÉTAT ÉCRIT (pas du noyau précédent)",
+      "attendu": 12.016693115234375,
+      "obtenu": 12.016693115234375,
+      "ok": true
+    },
+    {
+      "nom": "palier obsolète : un ancien palier s'exécute sans RIEN écrire (compteur de génération)",
+      "attendu": 8.535533905029297,
+      "obtenu": 8.535533905029297,
+      "ok": true
+    },
+    {
+      "nom": "stop : la cible n'est JAMAIS installée après l'arrêt",
+      "attendu": false,
+      "obtenu": false,
+      "ok": true
+    },
+    {
+      "nom": "rotation rapide : le dernier pas demandé est installé EXACTEMENT",
+      "attendu": 40,
+      "obtenu": 40,
+      "ok": true
+    },
+    {
+      "nom": "rotation rapide : état de transition remis au repos",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    }
+  ]
+}
