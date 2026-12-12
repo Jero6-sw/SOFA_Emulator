@@ -1,6 +1,6 @@
 # Convolution binaurale — principe, traitement mathématique et implémentations
 
-**SOFA_Emulator v3.4** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v3.5** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
 Ce document détaille la convolution binaurale telle qu'utilisée par l'émulateur : principe physique et mathématique, synoptique général du traitement, implémentation en **JavaScript/Web Audio** (celle du fichier `SOFA_Emulator.html`), et volet **DSP/FPGA** pour une éventuelle réalisation matérielle.
 
@@ -10,7 +10,7 @@ Ce document détaille la convolution binaurale telle qu'utilisée par l'émulate
 
 ### 1.1 Le problème physique
 
-Une onde sonore émise par une source traverse la tête, le torse et le pavillon de l'auditeur avant d'atteindre chaque tympan. Ce chemin acoustique se comporte comme un **filttre linéaire invariant dans le temps** (LTI) : il atténue et retarde certaines fréquences différemment pour chaque oreille selon la direction de la source. Mesuré dans une chambre anéchoïque avec des micros placés dans les conduits auditifs, ce filtre a pour réponse impulsionnelle la **HRIR** (*Head-Related Impulse Response*), paire de signaux $(h_L, h_R)$ typiquement de 128 à 1024 échantillons.
+Une onde sonore émise par une source traverse la tête, le torse et le pavillon de l'auditeur avant d'atteindre chaque tympan. Ce chemin acoustique se comporte comme un **filtre linéaire invariant dans le temps** (LTI) : il atténue et retarde certaines fréquences différemment pour chaque oreille selon la direction de la source. Mesuré dans une chambre anéchoïque avec des micros placés dans les conduits auditifs, ce filtre a pour réponse impulsionnelle la **HRIR** (*Head-Related Impulse Response*), paire de signaux $(h_L, h_R)$ typiquement de 128 à 1024 échantillons.
 
 La convolution binaurale consiste à **rejouer ce filtrage sur un son sec** : si $x(n)$ est le signal mono de la source, le signal à écouter au casque est
 
@@ -34,7 +34,7 @@ La HRIR dépend de la position de la source $(\theta, \varphi, r)$. Une base HRT
 
 $$h(\theta,\varphi) = \sum_{i \in \{\text{3 plus proches}\}} w_i\, h_i \qquad w_i = \frac{1/(d_i + \varepsilon)}{\sum_j 1/(d_j + \varepsilon)}$$
 
-2. applique le **modèle de proximité paramétrique** (voir [modele_parametrique_de_proximite.md](modele_parametrique_de_proximite.md)) : étagères graves $s_L, s_R$ intégrées à la HRIR par prétraitement, et gain de distance $g$ :
+2. applique le **modèle de proximité paramétrique** (voir [modele_parametrique_de_proximite.md](modele_parametrique_de_proximite.md)) : filtres de proximité des graves $s_L, s_R$ intégrés à la HRIR par prétraitement, et gain de distance $g$ :
 
 $$h^{\text{prétraité}}_{L/R} = h_{L/R} * s_{L/R}, \qquad y_{L/R} = g \cdot (x * h^{\text{prétraité}}_{L/R})$$
 
@@ -49,7 +49,7 @@ flowchart LR
     X["Son sec mono<br/>x(n)"] --> P["Position (az, el)<br/>+ distance"]
     P --> S["Base SOFA<br/>M positions mesurées"]
     S --> I["Sélection + interpolation<br/>3 points les plus proches"]
-    I --> C["Prétraitement proximité<br/>étagères graves + gain 1/r"]
+    I --> C["Prétraitement proximité<br/>filtres de proximité + gain 1/r"]
     C --> T["Troncature + fondu<br/>(étape 4, paramètre utilisateur)"]
     T --> CL["Convolution gauche<br/>yL = x * hL"]
     T --> CR["Convolution droite<br/>yR = x * hR"]
@@ -63,7 +63,7 @@ flowchart LR
 
 ### 2.2 Complexité et voie rapide FFT
 
-La convolution directe coûte $N$ multiplications-accumulations (MAC) par échantillon et par canal. Pour un noyau $N = 767$ (HRIR de 256 prétraitée par l'étagère de 512) en stéréo et 3 sources :
+La convolution directe coûte $N$ multiplications-accumulations (MAC) par échantillon et par canal. Pour un noyau $N = 767$ (HRIR de 256 prétraitée par le filtre de proximité de 512) en stéréo et 3 sources :
 
 $$\text{charge} = 48\,000\ \text{Hz} \times 767 \times 2 \times 3 \approx 221\ \text{MMAC/s}$$
 
@@ -78,7 +78,7 @@ Avant la convolution temps réel, les coefficients subissent une chaîne de pré
 | Étape | Opération | Effet mathématique |
 |---|---|---|
 | 1 | **Acquisition du .sofa** | lecture NetCDF-3 (AES69) + interpolation 3 points : $h = \sum w_i h_i$ |
-| 2 | **Prétraitement proximité** | $h \leftarrow h * s_{L/R}$ (étagères graves intégrées par convolution, noyau allongé de $L_{shelf}-1$) |
+| 2 | **Prétraitement proximité** | $h \leftarrow h * s_{L/R}$ (filtres de proximité des graves intégrés par convolution, noyau allongé de $L_{prox}-1$) |
 | 3 | **Rééchantillonnage** (si besoin) | sinc fenêtré (Blackman, 65 taps) ou linéaire, vers la fréquence cible |
 | 4 | **Troncature temporelle** | nombre d'échantillons par position $p$ fixé par l'utilisateur (module Rendu) : fenêtre plate puis fondu de sortie en demi-cosinus sur $F = \min(16,\ N/4)$ échantillons ; aucun fenêtrage si $p$ atteint ou dépasse la longueur disponible |
 | 5 | **Normalisation d'énergie** | $h \leftarrow h / \sqrt{\sum (h_L^2 + h_R^2)}$, calculée sur la **longueur finale** (après troncature) : énergie unitaire quel que soit $p$, ILD préservé, amplitude constante |
@@ -91,7 +91,7 @@ $$\tilde{h}(i) = h(i) \cdot w(i), \quad 0 \le i < N = \min(p,\ \text{longueur ap
 
 - l'**attaque n'est jamais modifiée** : le début de la HRIR (donc l'ITD et les premières réflexions du pavillon) reste intact, seul un fondu de sortie termine le noyau — c'est ce fondu qui supprime le clic de fin de réponse ;
 - **l'ordre des étapes garantit une amplitude constante** : la normalisation d'énergie (étape 5) étant calculée sur la longueur finale, après la troncature, l'énergie du noyau rendu est unitaire quel que soit $p$ — raccourcir les coefficients ne change plus le niveau d'écoute (c'était le défaut de l'ordre initial V3.1/V3.2, où la normalisation précédait la troncature) ;
-- la longueur utile du noyau devient $\min(p,\ \mathrm{round}((N + L_{shelf} - 1)\, f_s^{out}/f_s^{sofa}))$ après rééchantillonnage éventuel, ce qui réduit proportionnellement la charge de convolution (§2.2) — la longueur annoncée par l'émulateur (en-têtes CSV, statistiques, contexte d'export WAV) est exactement celle produite par la chaîne ;
+- la longueur utile du noyau devient $\min(p,\ \mathrm{round}((N + L_{prox} - 1)\, f_s^{out}/f_s^{sofa}))$ après rééchantillonnage éventuel, ce qui réduit proportionnellement la charge de convolution (§2.2) — la longueur annoncée par l'émulateur (en-têtes CSV, statistiques, contexte d'export WAV) est exactement celle produite par la chaîne ;
 - raccourcir une HRIR à 256 ou même 128 échantillons est une pratique documentée (les queues de HRIR, sous le seuil d'audibilité, sont négligeables) : voir le cours pyfar/TU Berlin sur le traitement des HRTF ([pyfar OER](https://pyfar-oer.readthedocs.io/en/latest/oer/courses/Virtual_Acoustic_Reality_TUB/hrtf_processing/hrtf_processing.html), section *HRTF processing*, « HRIRs shortened to 256 or even 128 samples ») ;
 - **précision** : la quantification (étape 7) étant la dernière opération, toutes les valeurs — y compris celles du fondu de sortie — sont exactement sur la grille float16 : lecture, export WAV et export CSV restent identiques valeur à valeur (*golden model* : vecteur de test de référence exact).
 
