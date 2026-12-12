@@ -99,7 +99,7 @@
       </div>
       <div class="etape">
       <label class="row" style="margin-top:12px"><b>Étape 2 · Prétraitement de proximité</b></label>
-      <div class="stats" style="margin-top:6px">Filtres de proximité des graves à 350 Hz (sphère rigide, Duda &amp; Martens 1998) intégrés aux coefficients par prétraitement — pilotés par le curseur de distance ci-dessous (borne à ±15 dB).</div>
+      <div class="stats" style="margin-top:6px">Filtres de proximité des graves à 350 Hz (sphère rigide, Duda &amp; Martens 1998) intégrés aux coefficients par prétraitement — appliqués à phase nulle (module seul : aucune distorsion de l'ITD) — pilotés par le curseur de distance ci-dessous (borne à ±15 dB).</div>
       <label class="row" style="margin-top:8px">Distance de rendu (%) <span id="distV">100 %</span></label>
       <input type="range" id="dist" min="1" max="200" step="1" value="100" disabled>
       </div>
@@ -161,7 +161,7 @@
         · Fichiers HDF5/NetCDF-4 non lus&nbsp;: convertissez avec <code>scipy.io.netcdf</code> ou <code>netCDF4</code> (<code>sofa → netcdf3</code>).<br>
         · Chaque son est mixé en mono, filtré par ses propres HRIR (convolution), puis le mixage des 3 sources sort sur la même paire stéréo.<br>
         · Codage 16 bits&nbsp;: les coefficients sont quantifiés en demi-précision IEEE-754 avant convolution, export WAV et CSV (test d'écoute du codage).<br>
-        · Distance de rendu&nbsp;: modèle paramétrique de proximité (sphère rigide, gain 1/r + filtres de proximité des graves à 350 Hz, Duda &amp; Martens 1998) intégré aux coefficients par prétraitement — réglée en pourcentage au curseur de l'étape 2 (1&nbsp;% à 200&nbsp;%, 1&nbsp;% permettant de tester la dégradation en extrême proche, toutes les corrections restant bornées à ±15&nbsp;dB ; 100&nbsp;% = réglage par défaut des versions précédentes) — gain 1/r neutralisable par la case à cocher de l'étape 6 — actif en lecture, export WAV et export CSV.<br>
+        · Distance de rendu&nbsp;: modèle paramétrique de proximité (sphère rigide, gain 1/r + filtres de proximité des graves à 350 Hz appliqués à phase nulle, Duda &amp; Martens 1998) intégré aux coefficients par prétraitement — réglée en pourcentage au curseur de l'étape 2 (1&nbsp;% à 200&nbsp;%, 1&nbsp;% permettant de tester la dégradation en extrême proche, toutes les corrections restant bornées à ±15&nbsp;dB ; 100&nbsp;% = réglage par défaut des versions précédentes) — gain 1/r neutralisable par la case à cocher de l'étape 6 — actif en lecture, export WAV et export CSV.<br>
         · Analyse spectrale temps réel (module 4)&nbsp;: bargraph stéréo du mixage en sortie (30 Hz à 16 kHz, −80 à 0 dB, canal gauche en bleu et canal droit en orange) avec maxima glissants sur 3 s, bouton lecture/stop dupliqué sous le bargraph et métriques ITD / ILD de la source sélectionnée recalculées à 300 Hz et 1 kHz (signe + : avance ou niveau supérieur à l'oreille gauche) — purement visuelles, sans effet sur le son ni sur les exports.<br>
         · Chaîne de traitement des coefficients en 7 étapes (acquisition, prétraitement, rééchantillonnage, troncature temporelle, normalisation d'énergie, gain de distance, quantification) — la normalisation est calculée sur la longueur finale, l'amplitude reste donc constante quel que soit le nombre d'échantillons ; identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.
       </div>
@@ -170,7 +170,7 @@
 <script>
 "use strict";
 /* ================= Version affichée en haut à gauche ================= */
-const VERSION="3.9"; // numéro de version GitHub de SOFA_Emulator (V3.9 : bargraph stéréo à 2 couleurs, bouton lecture/stop dupliqué sous le bargraph, métriques ITD / ILD temps réel à 300 Hz et 1 kHz)
+const VERSION="4.0"; // numéro de version GitHub de SOFA_Emulator (V4.0 : filtres de proximité appliqués à phase nulle par FFT — l'ITD ne varie plus avec la distance)
 const DATE_VERSION="12/12/2026"; // date de publication de cette version
 document.getElementById("ver").innerHTML=`<b>SOFA_Emulator v${VERSION}</b> · ${DATE_VERSION} · SOFA_Emulator`; // badge fixe en haut à gauche
 
@@ -554,7 +554,7 @@ function updateStats(){ // met à jour le panneau du module Rendu : .sofa initia
   const p=+($("npts").value)||0; // paramètre de troncature de l'étape 4 (0 = complet)
   const s=[`Sortie : ${srOut} Hz · ${nFin} échantillons par position (${sofa.N} dans le .sofa → ${nCook} prétraités/rééchantillonnés${p>0 && nFin<nCook ? " → "+nFin+" tronqués (étape 4)" : " (complets)"})`, // ligne 1 : caractéristiques finales de la chaîne en 7 étapes
            `Coefficients : ${use16()?"float16 (demi-précision IEEE-754)":"float32 (IEEE-754)"}`, // ligne 2 : codage des coefficients choisi (étape 7)
-           `Distance de rendu : ${$("dist").value} % (modèle : gain 1/r + filtres de proximité des graves ${FREQ_PROX} Hz${$("gdist").checked?"":" ; gain 1/r neutralisé"})`, // ligne 3 : distance en pourcentage (curseur de l'étape 2) et état du gain de distance (étape 6)
+           `Distance de rendu : ${$("dist").value} % (modèle : gain 1/r + filtres de proximité des graves ${FREQ_PROX} Hz à phase nulle${$("gdist").checked?"":" ; gain 1/r neutralisé"})`, // ligne 3 : distance en pourcentage (curseur de l'étape 2) et état du gain de distance (étape 6)
            `Troncature : ${p>0 ? p+" échantillons par position (fondu de sortie en demi-cosinus)" : "désactivée (coefficients complets)"}`]; // ligne 4 : troncature temporelle (étape 4)
   let any=false; // au moins une source chargée ?
   for(let i=0;i<3;i++){ // pour chaque source
@@ -659,36 +659,68 @@ function biquadProximite(gdB, f0, sr){ // filtre de proximité des graves de pre
   const a0=(A+1)+(A-1)*cw+alpha, a1=-2*((A-1)+(A+1)*cw), a2=(A+1)+(A-1)*cw-alpha; // dénominateurs du filtre
   return {b0:b0/a0, b1:b1/a0, b2:b2/a0, a1:a1/a0, a2:a2/a0}; // coefficients normalisés par a0
 }
-function riProximite(co, L){ // réponse impulsionnelle du filtre de proximité (biquad) : L échantillons obtenus par équation aux différences
-  const y=new Float64Array(L); // tampon de sortie
-  let x1=0, x2=0, y1=0, y2=0; // états : entrées et sorties retardées
-  for(let n=0;n<L;n++){ // pour chaque échantillon
-    const x=n===0?1:0; // impulsion unité à n=0, zéro ensuite
-    const v=co.b0*x+co.b1*x1+co.b2*x2-co.a1*y1-co.a2*y2; // équation aux différences directe (forme 1)
-    x2=x1; x1=x; y2=y1; y1=v; y[n]=v; // décalage des états et écriture de la sortie
+function fftTab(re, im, inv){ // transformée de Fourier rapide radix-2 sur place (inv = true : transformée inverse)
+  const n=re.length; // longueur du spectre (puissance de 2)
+  for(let i=1,j=0;i<n;i++){ // réarrangement bit-reversal des entrées
+    let bit=n>>1; // masque du bit de poids fort
+    for(;j&bit;bit>>=1) j^=bit; // propagation de la retenue inversée
+    j^=bit; // symétrique bit-reversal de i
+    if(i<j){ const t=re[i]; re[i]=re[j]; re[j]=t; const u=im[i]; im[i]=im[j]; im[j]=u; } // échange des deux entrées
   }
-  return y; // RI tronquée du filtre (décroissance naturelle : le grave est résolu en ~10 ms)
-}
-function pretraiterCanal(x, s, g){ // prétraite le canal x : convolution avec la réponse impulsionnelle du filtre de proximité s puis application du gain linéaire g
-  const y=new Float64Array(x.length+s.length-1); // sortie allongée de la queue du filtre
-  for(let n=0;n<x.length;n++){ // pour chaque échantillon d'entrée
-    const v=x[n]; // valeur courante
-    if(v!==0) for(let m=0;m<s.length;m++) y[n+m]+=v*s[m]; // convolution directe (les zéros du HRIR sont sautés)
+  for(let len=2;len<=n;len<<=1){ // étages de papillons, taille doublée à chaque étage
+    const ang=(inv?2:-2)*Math.PI/len; // signe du déphasage selon le sens de la transformée
+    for(let i=0;i<n;i+=len){ // début de chaque bloc de taille len
+      for(let k=0;k<(len>>1);k++){ // moitié basse du bloc
+        const c=Math.cos(ang*k), s=Math.sin(ang*k); // coefficient de rotation (twiddle)
+        const ur=re[i+k], ui=im[i+k]; // point pair du papillon
+        const vr=re[i+k+(len>>1)]*c-im[i+k+(len>>1)]*s; // partie réelle du point impair tourné
+        const vi=re[i+k+(len>>1)]*s+im[i+k+(len>>1)]*c; // partie imaginaire du point impair tourné
+        re[i+k]=ur+vr; im[i+k]=ui+vi; // branche somme du papillon
+        re[i+k+(len>>1)]=ur-vr; im[i+k+(len>>1)]=ui-vi; // branche différence du papillon
+      }
+    }
   }
-  for(let i=0;i<y.length;i++) y[i]*=g; // gain (de distance) appliqué en dernier
-  return y; // canal prétraité
+  if(inv) for(let i=0;i<n;i++){ re[i]/=n; im[i]/=n; } // normalisation par 1/n de la transformée inverse
 }
-function pretraiterProximite(Lbuf, Rbuf, azDeg, elDeg, r, sr){ // applique les filtres de proximité aux canaux par convolution (gain 1/r renvoyé à part)
+function moduleProximite(co, M, sr){ // module |H| du shelf de proximité aux fréquences des bins de la FFT — aucune phase
+  const mod=new Float64Array(M/2+1); // module par bin, de 0 Hz à Nyquist (spectre réel et pair)
+  for(let k=0;k<=M/2;k++){ // pour chaque bin jusqu'à Nyquist
+    const w=2*Math.PI*k/M; // pulsation normalisée du bin k (e^{-iω} avec ω = 2πk/M)
+    const zr=Math.cos(-w), zi=Math.sin(-w), z2r=Math.cos(-2*w), z2i=Math.sin(-2*w); // puissances e^{-iω} et e^{-2iω}
+    const numr=co.b0+co.b1*zr+co.b2*z2r, numi=co.b1*zi+co.b2*z2i; // numérateur complexe de H
+    const denr=1+co.a1*zr+co.a2*z2r, deni=co.a1*zi+co.a2*z2i; // dénominateur complexe de H
+    const den=denr*denr+deni*deni; // module au carré du dénominateur
+    const hr=(numr*denr+numi*deni)/den, hi=(numi*denr-numr*deni)/den; // H(e^{-iω}) par division complexe
+    mod[k]=Math.sqrt(hr*hr+hi*hi); // module du shelf à la fréquence du bin k
+  }
+  return mod; // réponse en amplitude du filtre, dépourvue de toute phase
+}
+function phaseNulleCanal(x, mod, M, longSortie){ // applique le module du shelf au canal x À PHASE NULLE : FFT, multiplication par |H|, FFT inverse
+  const re=new Float64Array(M), im=new Float64Array(M); // spectre complexe initialisé à zéro
+  for(let n=0;n<x.length;n++) re[n]=x[n]; // canal réel paddé de zéros jusqu'à M
+  fftTab(re, im, false); // transformée du canal paddé
+  for(let k=0;k<M;k++){ // multiplication par le module uniquement, bin par bin
+    const m=mod[k<=M/2?k:M-k]; // module du bin k par symétrie du spectre (pair)
+    re[k]*=m; im[k]*=m; // amplitude ajustée, phase du canal strictement conservée
+  }
+  fftTab(re, im, true); // transformée inverse : résultat réel (la symétrie hermitienne est préservée)
+  const y=new Float64Array(longSortie); // sortie fenêtrée à la même longueur que la queue historique (N + L_PROX − 1)
+  for(let n=0;n<longSortie;n++) y[n]=re[n]; // fenêtre utile : l'enroulement circulaire reste au-delà
+  return y; // canal corrigé en amplitude, phase interaurale intacte
+}
+function pretraiterProximite(Lbuf, Rbuf, azDeg, elDeg, r, sr){ // applique les corrections de proximité aux canaux À PHASE NULLE (module du shelf seul), gain 1/r renvoyé à part
   const c=correctionsProximite(azDeg, elDeg, r); // corrections en dB pour cette position et cette distance
-  const iL=riProximite(biquadProximite(c.cL, FREQ_PROX, sr), L_PROX); // RI du filtre de proximité de l'oreille gauche
-  const iR=riProximite(biquadProximite(c.cR, FREQ_PROX, sr), L_PROX); // RI du filtre de proximité de l'oreille droite
-  return { L:pretraiterCanal(Lbuf, iL, 1), R:pretraiterCanal(Rbuf, iR, 1), g:Math.pow(10, c.gain/20) }; // canaux prétraités + gain 1/r séparé
+  let M=1024; while(M<Lbuf.length+2*L_PROX-1) M*=2; // taille de FFT : puissance de 2 ≥ N + 2 queues (l'enroulement circulaire reste hors de la fenêtre utile)
+  const mL=moduleProximite(biquadProximite(c.cL, FREQ_PROX, sr), M, sr); // module du shelf de proximité de l'oreille gauche
+  const mR=moduleProximite(biquadProximite(c.cR, FREQ_PROX, sr), M, sr); // module du shelf de proximité de l'oreille droite
+  const longSortie=Lbuf.length+L_PROX-1; // même longueur de queue que la convolution des versions précédentes (le reste de la chaîne est inchangé)
+  return { L:phaseNulleCanal(Lbuf, mL, M, longSortie), R:phaseNulleCanal(Rbuf, mR, M, longSortie), g:Math.pow(10, c.gain/20) }; // canaux corrigés sans décalage de phase + gain 1/r séparé
 }
 
 /* ================= Chaîne de traitement des coefficients : 7 étapes séquentielles ================= */
 /* ÉTAPE 1 : acquisition — lecture du fichier SOFA (parseSofa) et HRIR interpolé (getHRIR)          */
 function traiterHRIR(Lbuf, Rbuf, azDeg, elDeg, sr){ // applique les étapes 2 à 7 dans l'ordre ; renvoie {L, R, N}
-  /* ÉTAPE 2 — prétraitement du modèle de proximité : filtres de proximité des graves intégrés aux canaux par convolution, gain 1/r conservé à part */
+  /* ÉTAPE 2 — prétraitement du modèle de proximité : filtres de proximité des graves appliqués aux canaux À PHASE NULLE (module seul, sans distorsion de l'ITD), gain 1/r conservé à part */
   const prox=pretraiterProximite(Lbuf, Rbuf, azDeg, elDeg, distR(), sofa.sr); // filtres conçus à la fréquence native du SOFA (la donnée est à fs SOFA), distance issue du curseur de l'étape 2
   let L=prox.L, R=prox.R; // canaux prétraités : longueur N + L_PROX - 1 (queue du filtre)
   /* ÉTAPE 3 — rééchantillonnage : vers la fréquence cible sr si elle diffère de celle du SOFA */
