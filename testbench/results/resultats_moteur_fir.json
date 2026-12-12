@@ -1,0 +1,139 @@
+{
+  "test": "Moteur de convolution FIR maison (V4.6)",
+  "passes": 22,
+  "echecs": 0,
+  "cas": [
+    {
+      "nom": "source du processeur présente dans le script (gabarit CODE_NOYAU_FIR)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "gabarit sans accent grave ni interpolation (intégrité du littéral)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "commentaire français sur chaque ligne du processeur",
+      "attendu": 0,
+      "obtenu": 0,
+      "ok": true
+    },
+    {
+      "nom": "enregistrement du processeur sous le nom noyau-fir",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "premier noyau direct : convolution identité bit à bit (deux oreilles)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "loi de convergence bloc par bloc (act+(cib−act)/restant) : sorties 1,25 / 1,5 / 1,75 / 2",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "état final stable après convergence : le banc actif reste EXACTEMENT la cible",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "premier pas du fondu = 1/32 du saut total (anti-craquement : un ConvolverNode sauterait de 1)",
+      "attendu": 0.03125,
+      "obtenu": 0.03125,
+      "ok": true
+    },
+    {
+      "nom": "transition monotone sans aucun retour en arrière",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "reprise depuis l'état courant : 1,25+(3−1,25)/4 = 1,6875 exactement",
+      "attendu": 1.6875,
+      "obtenu": 1.6875,
+      "ok": true
+    },
+    {
+      "nom": "coefficients fondus quantifiés sur la grille float16 (égalité bit à bit avec quant16 de la page)",
+      "attendu": 0,
+      "obtenu": 0,
+      "ok": true
+    },
+    {
+      "nom": "continuité inter-blocs : premier bloc rendu silencieux",
+      "attendu": 0,
+      "obtenu": 0,
+      "ok": true
+    },
+    {
+      "nom": "continuité inter-blocs : le retard ressort à l'échantillon 72 du bloc 2 (et nulle part ailleurs)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "continuité inter-blocs : bloc 3 entièrement silencieux",
+      "attendu": 0,
+      "obtenu": 0,
+      "ok": true
+    },
+    {
+      "nom": "changement de longueur : installation directe du nouveau noyau (état stable atteint dès le bloc suivant)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "case décochée : bascule directe au bloc suivant (comportement historique)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "message d'arrêt : silence et libération des bancs et de l'historique",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "message d'installation complet (N, bancs transférés sans copie, q16, fondu, paliers)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "case décochée : le message porte fondu=false (bascule directe côté processeur)",
+      "attendu": false,
+      "obtenu": false,
+      "ok": true
+    },
+    {
+      "nom": "hors lecture : le message porte direct=true (installation immédiate)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "repli ConvolverNode : affectation directe du tampon stéréo",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "durée du fondu (32 blocs de 128 échantillons) inférieure au pas de rotation de 100 ms",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    }
+  ]
+}
