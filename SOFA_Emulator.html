@@ -78,7 +78,9 @@
       <div class="check" style="margin-top:8px"><input type="checkbox" id="interp" checked><label for="interp">Interpoler entre les 3 HRIR les plus proches</label></div>
       <div class="check"><input type="checkbox" id="flip"><label for="flip">Inverser gauche/droite (si le fichier suit l'azimut horaire)</label></div>
       <label class="row" style="margin-top:12px"><b>Étape 2 · Prétraitement de proximité</b></label>
-      <div class="stats" style="margin-top:6px">Filtres de proximité des graves à 350 Hz (sphère rigide, Duda &amp; Martens 1998) intégrés aux coefficients par prétraitement — pilotés par la distance de rendu (étape 6).</div>
+      <div class="stats" style="margin-top:6px">Filtres de proximité des graves à 350 Hz (sphère rigide, Duda &amp; Martens 1998) intégrés aux coefficients par prétraitement — pilotés par le curseur de distance ci-dessous (borne à ±15 dB).</div>
+      <label class="row" style="margin-top:8px">Distance de rendu (%) <span id="distV">100 %</span></label>
+      <input type="range" id="dist" min="1" max="200" step="1" value="100" disabled>
       <label class="row" style="margin-top:12px"><b>Étape 3 · Rééchantillonnage</b></label>
       <label class="row" style="margin-top:8px">Fréquence d'échantillonnage <span id="srV">auto</span></label>
       <select id="srSel">
@@ -99,9 +101,8 @@
       <label class="row" style="margin-top:12px"><b>Étape 5 · Normalisation d'énergie</b></label>
       <div class="stats" style="margin-top:6px">Énergie unitaire sur les deux oreilles, calculée sur la longueur finale (après troncature) : amplitude constante quel que soit le nombre d'échantillons (automatique, sans réglage).</div>
       <label class="row" style="margin-top:12px"><b>Étape 6 · Gain de distance</b></label>
-      <label class="row" style="margin-top:8px">Distance de rendu (%) <span id="distV">100 %</span></label>
-      <input type="range" id="dist" min="1" max="200" step="1" value="100" disabled>
-      <div class="check"><input type="checkbox" id="gdist" checked disabled><label for="gdist">Appliquer le gain 1/r (décocher pour neutraliser l'étape 6)</label></div>
+      <div class="check" style="margin-top:8px"><input type="checkbox" id="gdist" checked disabled><label for="gdist">Appliquer le gain 1/r (décocher pour neutraliser l'étape 6)</label></div>
+      <div class="stats" style="margin-top:6px">Gain 1/r piloté par le curseur de distance de l'étape 2, appliqué après la normalisation d'énergie ; neutralisé, il laisse les filtres de proximité de l'étape 2 actifs (test A/B à l'écoute).</div>
       <label class="row" style="margin-top:12px"><b>Étape 7 · Quantification</b></label>
       <label class="row" style="margin-top:8px">Codage des coefficients <span id="precV">float32</span></label>
       <select id="prec">
@@ -118,13 +119,19 @@
       <div class="kbd">Casque recommandé 🎧 · Glissez sur le cercle pour déplacer la source sélectionnée (A/B/C) · Rotation automatique : case dédiée dans chaque bloc source · Chaîne de traitement en 7 étapes avec leurs réglages : module Rendu.</div>
     </div>
     <div class="card" style="margin-top:20px">
+      <h2>4 · Analyse spectrale</h2>
+      <div class="stats" style="margin:0 0 6px 0">Bargraph temps réel du mixage stéréo en sortie : 64 barres logarithmiques de 30 Hz à 16 kHz, échelle de −80 à 0 dB — capuchons blancs : maximum de chaque barre sur les 3 dernières secondes (maintien 3 s puis chute à 20 dB/s). L'analyse est branchée après le mixage maître : elle n'altère ni le son, ni les exports WAV/CSV.</div>
+      <canvas id="spec" width="880" height="240" style="width:100%;height:240px;background:#0d1524;border-radius:8px"></canvas>
+    </div>
+    <div class="card" style="margin-top:20px">
       <h2>Notes</h2>
       <div class="stats" style="margin:0">
         · Fichiers SOFA <b>NetCDF-3</b> (classic / 64-bit offset), le format standard des jeux HRTF publics (ARI, MIT-KEMAR, SADIE, RIEC, LISTEN…).<br>
         · Fichiers HDF5/NetCDF-4 non lus&nbsp;: convertissez avec <code>scipy.io.netcdf</code> ou <code>netCDF4</code> (<code>sofa → netcdf3</code>).<br>
         · Chaque son est mixé en mono, filtré par ses propres HRIR (convolution), puis le mixage des 3 sources sort sur la même paire stéréo.<br>
         · Codage 16 bits&nbsp;: les coefficients sont quantifiés en demi-précision IEEE-754 avant convolution, export WAV et CSV (test d'écoute du codage).<br>
-        · Distance de rendu&nbsp;: modèle paramétrique de proximité (sphère rigide, gain 1/r + filtres de proximité des graves à 350 Hz, Duda &amp; Martens 1998) intégré aux coefficients par prétraitement — réglée en pourcentage (1&nbsp;% à 200&nbsp;%, 1&nbsp;% permettant de tester la dégradation en extrême proche, toutes les corrections restant bornées à ±15&nbsp;dB ; 100&nbsp;% = réglage par défaut des versions précédentes) — gain 1/r neutralisable par case à cocher — actif en lecture, export WAV et export CSV.<br>
+        · Distance de rendu&nbsp;: modèle paramétrique de proximité (sphère rigide, gain 1/r + filtres de proximité des graves à 350 Hz, Duda &amp; Martens 1998) intégré aux coefficients par prétraitement — réglée en pourcentage au curseur de l'étape 2 (1&nbsp;% à 200&nbsp;%, 1&nbsp;% permettant de tester la dégradation en extrême proche, toutes les corrections restant bornées à ±15&nbsp;dB ; 100&nbsp;% = réglage par défaut des versions précédentes) — gain 1/r neutralisable par la case à cocher de l'étape 6 — actif en lecture, export WAV et export CSV.<br>
+        · Analyse spectrale temps réel (module 4)&nbsp;: bargraph du mixage en sortie (30 Hz à 16 kHz, −80 à 0 dB) avec maxima glissants sur 3 s — purement visuelle, sans effet sur le son ni sur les exports.<br>
         · Chaîne de traitement des coefficients en 7 étapes (acquisition, prétraitement, rééchantillonnage, troncature temporelle, normalisation d'énergie, gain de distance, quantification) — la normalisation est calculée sur la longueur finale, l'amplitude reste donc constante quel que soit le nombre d'échantillons ; identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.
       </div>
     </div>
@@ -134,7 +141,7 @@
 <script>
 "use strict";
 /* ================= Version affichée en haut à gauche ================= */
-const VERSION="3.6"; // numéro de version GitHub de SOFA_Emulator (V3.6 : proximité testable à 1 % et gain de distance neutralisable par case à cocher)
+const VERSION="3.7"; // numéro de version GitHub de SOFA_Emulator (V3.7 : curseur de distance déplacé à l'étape 2 + module 4 d'analyse spectrale temps réel)
 const DATE_VERSION="12/12/2026"; // date de publication de cette version
 document.getElementById("ver").innerHTML=`<b>SOFA_Emulator v${VERSION}</b> · ${DATE_VERSION} · SOFA_Emulator`; // badge fixe en haut à gauche
 
@@ -492,7 +499,7 @@ $("prec").onchange=()=>{ // changement de codage des coefficients (float32/float
   if(playing)applyHRIR(); // si lecture en cours : les HRIR sont requantifiés à la nouvelle précision
   updateStats(); // rafraîchit les informations
 };
-$("dist").oninput=()=>{ // distance de rendu (pourcentage, étape 6) : reprétraite les coefficients de proximité
+$("dist").oninput=()=>{ // distance de rendu (pourcentage, curseur de l'étape 2) : reprétraite les coefficients de proximité et le gain de l'étape 6
   $("distV").textContent=$("dist").value+" %"; // étiquette du pourcentage (100 % = valeur 1.00 par défaut des versions précédentes)
   if(playing)applyHRIR(); // si lecture en cours : les HRIR sont reprétraités à la nouvelle distance
   updateStats(); // rafraîchit les informations
@@ -518,7 +525,7 @@ function updateStats(){ // met à jour le panneau du module Rendu : .sofa initia
   const p=+($("npts").value)||0; // paramètre de troncature de l'étape 4 (0 = complet)
   const s=[`Sortie : ${srOut} Hz · ${nFin} échantillons par position (${sofa.N} dans le .sofa → ${nCook} prétraités/rééchantillonnés${p>0 && nFin<nCook ? " → "+nFin+" tronqués (étape 4)" : " (complets)"})`, // ligne 1 : caractéristiques finales de la chaîne en 7 étapes
            `Coefficients : ${use16()?"float16 (demi-précision IEEE-754)":"float32 (IEEE-754)"}`, // ligne 2 : codage des coefficients choisi (étape 7)
-           `Distance de rendu : ${$("dist").value} % (modèle : gain 1/r + filtres de proximité des graves ${FREQ_PROX} Hz${$("gdist").checked?"":" ; gain 1/r neutralisé"})`, // ligne 3 : distance en pourcentage et état du gain de distance (étape 6)
+           `Distance de rendu : ${$("dist").value} % (modèle : gain 1/r + filtres de proximité des graves ${FREQ_PROX} Hz${$("gdist").checked?"":" ; gain 1/r neutralisé"})`, // ligne 3 : distance en pourcentage (curseur de l'étape 2) et état du gain de distance (étape 6)
            `Troncature : ${p>0 ? p+" échantillons par position (fondu de sortie en demi-cosinus)" : "désactivée (coefficients complets)"}`]; // ligne 4 : troncature temporelle (étape 4)
   let any=false; // au moins une source chargée ?
   for(let i=0;i<3;i++){ // pour chaque source
@@ -595,7 +602,7 @@ $("flip").onchange=()=>{ if(playing)applyHRIR(); updateStats(); }; // bascule mi
 /* ================= Modèle de proximité paramétrique (sphère rigide, Duda & Martens 1998) ================= */
 const TETE_A=0.0875; // rayon de tête en mètres (sphère rigide, valeur moyenne adulte)
 const R0=1.7; // distance de mesure des HRTF en mètres (référence du gain 1/r : au-delà, aucun gain ajouté)
-function distR(){ return (+($("dist").value)||100)/100; } // distance de rendu en mètres : le curseur de l'étape 6 exprime un pourcentage de l'échelle historique du curseur (100 % = la valeur 1.00 par défaut des versions précédentes, 1 % = 0.01 en test de dégradation, 25 % = 0.25, 200 % = 2.00)
+function distR(){ return (+($("dist").value)||100)/100; } // distance de rendu en mètres : le curseur de l'étape 2 (prétraitement de proximité) exprime un pourcentage de l'échelle historique du curseur (100 % = la valeur 1.00 par défaut des versions précédentes, 1 % = 0.01 en test de dégradation, 25 % = 0.25, 200 % = 2.00)
 const K_OMBRE=1.5; // coefficient d'ombre : amplification de l'ILD de proximité (calibrage perceptuel, 1 = géométrie pure)
 const FREQ_PROX=350; // fréquence de transition des filtres de proximité en Hz (correction pleine en dessous, nulle au-dessus de ~1 kHz)
 const L_PROX=512; // longueur de la réponse impulsionnelle du filtre de proximité en échantillons (~10 ms : le grave est résolu)
@@ -653,7 +660,7 @@ function pretraiterProximite(Lbuf, Rbuf, azDeg, elDeg, r, sr){ // applique les f
 /* ÉTAPE 1 : acquisition — lecture du fichier SOFA (parseSofa) et HRIR interpolé (getHRIR)          */
 function traiterHRIR(Lbuf, Rbuf, azDeg, elDeg, sr){ // applique les étapes 2 à 7 dans l'ordre ; renvoie {L, R, N}
   /* ÉTAPE 2 — prétraitement du modèle de proximité : filtres de proximité des graves intégrés aux canaux par convolution, gain 1/r conservé à part */
-  const prox=pretraiterProximite(Lbuf, Rbuf, azDeg, elDeg, distR(), sofa.sr); // filtres conçus à la fréquence native du SOFA (la donnée est à fs SOFA), distance issue du pourcentage de l'étape 6
+  const prox=pretraiterProximite(Lbuf, Rbuf, azDeg, elDeg, distR(), sofa.sr); // filtres conçus à la fréquence native du SOFA (la donnée est à fs SOFA), distance issue du curseur de l'étape 2
   let L=prox.L, R=prox.R; // canaux prétraités : longueur N + L_PROX - 1 (queue du filtre)
   /* ÉTAPE 3 — rééchantillonnage : vers la fréquence cible sr si elle diffère de celle du SOFA */
   if(sr!==sofa.sr){ // seulement si la fréquence demandée diffère de celle du fichier
@@ -713,7 +720,9 @@ function applyHRIR(){ // remplace à chaud les noyaux de convolution de toutes l
 }
 function startGraph(){ // construit le graphe : chaque source → son convolveur → son gain → mixage maître → sortie
   const master=ctx.createGain(); master.gain.value=0.5; // gain maître du mixage (-6 dB de sécurité)
-  master.connect(ctx.destination); // sortie unique pour toutes les sources
+  specNoeud=ctx.createAnalyser(); specNoeud.fftSize=4096; specNoeud.smoothingTimeConstant=0.75; // analyseur du module 4 : FFT 4096 points, lissage temporel de 75 % (convolution temps réel inchangée)
+  master.connect(specNoeud); specNoeud.connect(ctx.destination); // sortie unique : mixage maître → analyseur (transparent) → haut-parleurs
+  specMaxV.fill(SPEC_DBMIN); specMaxT.fill(0); // remise à zéro des maxima glissants du bargraph à chaque lecture
   for(let i=0;i<3;i++){ // pour chaque source chargée
     if(!sources[i].loaded){ nodes[i]=null; continue; } // source absente : pas de nœud
     const conv=ctx.createConvolver(); conv.normalize=false; // convolveur sans normalisation interne (on gère nous-mêmes)
@@ -844,6 +853,58 @@ function refreshButtons(){ // active/désactive les boutons selon l'état
 }
 const _origUpdate=updateStats; // conserve la fonction d'origine
 updateStats=function(){ _origUpdate(); refreshButtons(); }; // chaque mise à jour des stats rafraîchit aussi les boutons
+
+/* ---- Module 4 · Analyse spectrale : bargraph temps réel du mixage, maxima glissants sur 3 s ---- */
+let specNoeud=null; // AnalyserNode branché après le mixage maître (transparent pour le son, absent des exports WAV/CSV)
+const SPEC_BARRES=64, SPEC_FMIN=30, SPEC_FMAX=16000, SPEC_DBMIN=-80; // 64 barres logarithmiques de 30 Hz à 16 kHz, échelle de -80 dB à 0 dB
+const specData=new Float32Array(2048); // tampon des 2048 bins de la FFT (fftSize 4096 → 2048 fréquences)
+const specMaxV=new Float32Array(SPEC_BARRES); // maximum courant de chaque barre (capuchon blanc du bargraph)
+const specMaxT=new Float32Array(SPEC_BARRES); // date (ms) du dernier maximum de chaque barre
+let specPrec=0; // date de la trame précédente (pour la vitesse de chute des maxima au-delà de 3 s)
+function specDessine(ts){ // tracé d'une image : barres du spectre temps réel + maxima maintenus 3 s puis en chute
+  const c=$("spec"), g=c.getContext("2d"); // canvas du module 4 et son contexte de tracé
+  const W=c.width, H=c.height, GX=38, GH=18; // dimensions totales, marge gauche (labels dB) et marge basse (labels Hz)
+  const pw=W-GX-8, ph=H-GH-8; // zone utile du tracé
+  const yNiv=db=>8+ph*(1-(db-SPEC_DBMIN)/-SPEC_DBMIN); // conversion dB → ordonnée (0 dB en haut, -80 dB en bas)
+  g.fillStyle="#0d1524"; g.fillRect(0,0,W,H); // fond sombre du module
+  g.strokeStyle="#233248"; g.fillStyle="#5b6b80"; g.font="10px sans-serif"; g.lineWidth=1; // style de la grille et des étiquettes
+  for(const db of [-20,-40,-60]){ // lignes horizontales tous les 20 dB avec leur étiquette
+    g.beginPath(); g.moveTo(GX,yNiv(db)); g.lineTo(W-8,yNiv(db)); g.stroke(); // ligne de niveau
+    g.fillText(db+" dB",2,yNiv(db)+3); // étiquette du niveau
+  }
+  for(const [f,lbl] of [[100,"100"],[1000,"1k"],[10000,"10k"]]){ // lignes verticales aux décades principales
+    const x=GX+pw*Math.log(f/SPEC_FMIN)/Math.log(SPEC_FMAX/SPEC_FMIN); // abscisse logarithmique de la fréquence
+    g.beginPath(); g.moveTo(x,8); g.lineTo(x,8+ph); g.stroke(); // ligne de fréquence
+    g.fillText(lbl,x-6,H-5); // étiquette de fréquence
+  }
+  if(!specNoeud||!ctx){ // aucun contexte audio encore actif : message d'attente
+    g.fillStyle="#5b6b80"; g.font="12px sans-serif"; g.fillText("Spectre du mixage en sortie — en attente de lecture…",GX+10,H/2); // texte explicite tant que rien ne joue
+    specPrec=0; requestAnimationFrame(specDessine); return; // trame suivante, rien d'autre à tracer
+  }
+  specNoeud.getFloatFrequencyData(specData); // mesure courante en dB de chaque bin de la FFT
+  const bw=ctx.sampleRate/4096; // largeur en Hz d'un bin de la FFT à la fréquence réelle du contexte
+  const dt=specPrec? ts-specPrec : 16; // durée (ms) depuis la trame précédente (16 ms par défaut à la première image)
+  specPrec=ts; // mémorisation de la date pour la trame suivante
+  const grad=g.createLinearGradient(0,8+ph,0,8); // dégradé vertical façon bargraph professionnel
+  grad.addColorStop(0,"#22c55e"); grad.addColorStop(0.65,"#84cc16"); grad.addColorStop(0.85,"#eab308"); grad.addColorStop(1,"#ef4444"); // paliers vert → jaune → rouge
+  const barW=pw/SPEC_BARRES; // largeur d'une barre en pixels
+  for(let i=0;i<SPEC_BARRES;i++){ // pour chaque barre du bargraph
+    const f0=SPEC_FMIN*Math.pow(SPEC_FMAX/SPEC_FMIN,i/SPEC_BARRES), f1=SPEC_FMIN*Math.pow(SPEC_FMAX/SPEC_FMIN,(i+1)/SPEC_BARRES); // bornes en Hz de la barre i (échelle logarithmique)
+    let v=-Infinity; // valeur (dB) maximale des bins couverts par la barre
+    for(let k=Math.max(1,Math.floor(f0/bw)); k<=Math.min(specData.length-1,Math.ceil(f1/bw)); k++){ // parcours des bins FFT de la barre
+      if(isFinite(specData[k])) v=Math.max(v,specData[k]); // maximum des bins mesurés (le silence peut donner -Infinity)
+    }
+    if(!isFinite(v)) v=SPEC_DBMIN; // barre sans mesure exploitable : niveau plancher
+    v=Math.max(SPEC_DBMIN,Math.min(0,v)); // saturation de l'affichage entre -80 dB et 0 dB
+    if(v>=specMaxV[i]){ specMaxV[i]=v; specMaxT[i]=ts; } // nouveau maximum : mémorisation de la valeur et de la date
+    else if(ts-specMaxT[i]>3000){ specMaxV[i]=Math.max(v,specMaxV[i]-dt*0.02); } // 3 s sans nouveau maximum : chute du capuchon à 20 dB/s
+    const x=GX+i*barW, hB=ph*(v-SPEC_DBMIN)/-SPEC_DBMIN; // abscisse de la barre et sa hauteur depuis le bas de la zone
+    g.fillStyle=grad; g.fillRect(x,yNiv(v),Math.max(1,barW-1),Math.max(1,hB)); // barre du spectre temps réel
+    g.fillStyle="#f4f7fb"; g.fillRect(x,yNiv(specMaxV[i]),Math.max(1,barW-1),2); // capuchon blanc du maximum glissant sur 3 s
+  }
+  requestAnimationFrame(specDessine); // programmation de la trame suivante
+}
+requestAnimationFrame(specDessine); // démarrage de la boucle d'affichage du module 4
 </script>
 </body>
 </html>
