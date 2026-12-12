@@ -1,6 +1,6 @@
 # Convolution binaurale — principe, traitement mathématique et implémentations
 
-**SOFA_Emulator** · 11/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v3.4** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
 Ce document détaille la convolution binaurale telle qu'utilisée par l'émulateur : principe physique et mathématique, synoptique général du traitement, implémentation en **JavaScript/Web Audio** (celle du fichier `SOFA_Emulator.html`), et volet **DSP/FPGA** pour une éventuelle réalisation matérielle.
 
@@ -34,9 +34,9 @@ La HRIR dépend de la position de la source $(\theta, \varphi, r)$. Une base HRT
 
 $$h(\theta,\varphi) = \sum_{i \in \{\text{3 plus proches}\}} w_i\, h_i \qquad w_i = \frac{1/(d_i + \varepsilon)}{\sum_j 1/(d_j + \varepsilon)}$$
 
-2. applique le **modèle de proximité paramétrique** (voir [modele_parametrique_de_proximite.md](modele_parametrique_de_proximite.md)) : étagères graves $s_L, s_R$ cuites dans la HRIR et gain de distance $g$ :
+2. applique le **modèle de proximité paramétrique** (voir [modele_parametrique_de_proximite.md](modele_parametrique_de_proximite.md)) : étagères graves $s_L, s_R$ intégrées à la HRIR par prétraitement, et gain de distance $g$ :
 
-$$h^{cuit}_{L/R} = h_{L/R} * s_{L/R}, \qquad y_{L/R} = g \cdot (x * h^{cuit}_{L/R})$$
+$$h^{\text{prétraité}}_{L/R} = h_{L/R} * s_{L/R}, \qquad y_{L/R} = g \cdot (x * h^{\text{prétraité}}_{L/R})$$
 
 ---
 
@@ -49,7 +49,7 @@ flowchart LR
     X["Son sec mono<br/>x(n)"] --> P["Position (az, el)<br/>+ distance"]
     P --> S["Base SOFA<br/>M positions mesurées"]
     S --> I["Sélection + interpolation<br/>3 points les plus proches"]
-    I --> C["Cuisson proximité<br/>étagères graves + gain 1/r"]
+    I --> C["Prétraitement proximité<br/>étagères graves + gain 1/r"]
     C --> T["Troncature + fondu<br/>(étape 4, paramètre utilisateur)"]
     T --> CL["Convolution gauche<br/>yL = x * hL"]
     T --> CR["Convolution droite<br/>yR = x * hR"]
@@ -63,7 +63,7 @@ flowchart LR
 
 ### 2.2 Complexité et voie rapide FFT
 
-La convolution directe coûte $N$ multiplications-accumulations (MAC) par échantillon et par canal. Pour un noyau $N = 767$ (HRIR 256 cuite par l'étagère de 512) en stéréo et 3 sources :
+La convolution directe coûte $N$ multiplications-accumulations (MAC) par échantillon et par canal. Pour un noyau $N = 767$ (HRIR de 256 prétraitée par l'étagère de 512) en stéréo et 3 sources :
 
 $$\text{charge} = 48\,000\ \text{Hz} \times 767 \times 2 \times 3 \approx 221\ \text{MMAC/s}$$
 
@@ -78,7 +78,7 @@ Avant la convolution temps réel, les coefficients subissent une chaîne de pré
 | Étape | Opération | Effet mathématique |
 |---|---|---|
 | 1 | **Acquisition du .sofa** | lecture NetCDF-3 (AES69) + interpolation 3 points : $h = \sum w_i h_i$ |
-| 2 | **Cuisson proximité** | $h \leftarrow h * s_{L/R}$ (étagères graves, noyau allongé de $L_{shelf}-1$) |
+| 2 | **Prétraitement proximité** | $h \leftarrow h * s_{L/R}$ (étagères graves intégrées par convolution, noyau allongé de $L_{shelf}-1$) |
 | 3 | **Rééchantillonnage** (si besoin) | sinc fenêtré (Blackman, 65 taps) ou linéaire, vers la fréquence cible |
 | 4 | **Troncature temporelle** | nombre d'échantillons par position $p$ fixé par l'utilisateur (module Rendu) : fenêtre plate puis fondu de sortie en demi-cosinus sur $F = \min(16,\ N/4)$ échantillons ; aucun fenêtrage si $p$ atteint ou dépasse la longueur disponible |
 | 5 | **Normalisation d'énergie** | $h \leftarrow h / \sqrt{\sum (h_L^2 + h_R^2)}$, calculée sur la **longueur finale** (après troncature) : énergie unitaire quel que soit $p$, ILD préservé, amplitude constante |
@@ -93,7 +93,7 @@ $$\tilde{h}(i) = h(i) \cdot w(i), \quad 0 \le i < N = \min(p,\ \text{longueur ap
 - **l'ordre des étapes garantit une amplitude constante** : la normalisation d'énergie (étape 5) étant calculée sur la longueur finale, après la troncature, l'énergie du noyau rendu est unitaire quel que soit $p$ — raccourcir les coefficients ne change plus le niveau d'écoute (c'était le défaut de l'ordre initial V3.1/V3.2, où la normalisation précédait la troncature) ;
 - la longueur utile du noyau devient $\min(p,\ \mathrm{round}((N + L_{shelf} - 1)\, f_s^{out}/f_s^{sofa}))$ après rééchantillonnage éventuel, ce qui réduit proportionnellement la charge de convolution (§2.2) — la longueur annoncée par l'émulateur (en-têtes CSV, statistiques, contexte d'export WAV) est exactement celle produite par la chaîne ;
 - raccourcir une HRIR à 256 ou même 128 échantillons est une pratique documentée (les queues de HRIR, sous le seuil d'audibilité, sont négligeables) : voir le cours pyfar/TU Berlin sur le traitement des HRTF ([pyfar OER](https://pyfar-oer.readthedocs.io/en/latest/oer/courses/Virtual_Acoustic_Reality_TUB/hrtf_processing/hrtf_processing.html), section *HRTF processing*, « HRIRs shortened to 256 or even 128 samples ») ;
-- **précision** : la quantification (étape 7) étant la dernière opération, toutes les valeurs — y compris celles du fondu de sortie — sont exactement sur la grille float16 : lecture, export WAV et export CSV restent identiques valeur à valeur (golden model).
+- **précision** : la quantification (étape 7) étant la dernière opération, toutes les valeurs — y compris celles du fondu de sortie — sont exactement sur la grille float16 : lecture, export WAV et export CSV restent identiques valeur à valeur (*golden model* : vecteur de test de référence exact).
 
 ---
 
@@ -106,7 +106,7 @@ L'émulateur délègue la convolution temps réel au **`ConvolverNode`** du Web 
 ```text
 BufferSource (WAV, boucle)
       │
-ConvolverNode (noyau = HRIR cuite, normalize=false)
+ConvolverNode (noyau = HRIR prétraitée, normalize=false)
       │
 GainNode (gain utilisateur + gain du mixage)
       │
@@ -115,13 +115,13 @@ GainNode (gain utilisateur + gain du mixage)
 
 Points clés de l'implémentation :
 
-- **chaîne unique `traiterHRIR`** : les étapes 2 à 7 du §2.3 (cuisson, rééchantillonnage, troncature, normalisation, gain, quantification) sont réalisées par une seule fonction, appelée à l'identique par la **lecture audio** (`hrirBuffer`), l'**export WAV** et l'**export CSV** — les trois sorties sont donc garanties cohérentes entre elles ; l'étape 1 (acquisition/interpolation) est assurée par `getHRIR` ;
+- **chaîne unique `traiterHRIR`** : les étapes 2 à 7 du §2.3 (prétraitement, rééchantillonnage, troncature, normalisation, gain, quantification) sont réalisées par une seule fonction, appelée à l'identique par la **lecture audio** (`hrirBuffer`), l'**export WAV** et l'**export CSV** — les trois sorties sont donc garanties cohérentes entre elles ; l'étape 1 (acquisition/interpolation) est assurée par `getHRIR` ;
 
 - **un convolveur par source** (A, B, C), noyau stéréo installé via `conv.buffer = buf` ;
 - **`normalize=false`** : la normalisation d'énergie est faite à la main à l'étape 5 du §2.3, pour préserver l'ILD entre oreilles ;
 - **remplacement à chaud** : `applyHRIR()` change le noyau pendant la lecture (rotation, distance, rééchantillonnage, précision) ; le navigateur bascule au quantum de rendu suivant (128 échantillons), **sans fondu**, d'où les clics documentés dans `Craquements.md` ;
 - **export WAV** : le même graphe est reconstruit dans un `OfflineAudioContext` (rendu plus rapide que temps réel, déterministe) ;
-- **convolution logicielle naïve** : la cuisson (`cuirCanal`) utilise la convolution directe $O(N \cdot L)$ en `Float64Array`, car elle opère sur 767 × 512 valeurs, une fois par changement de position (pas de contrainte temps réel).
+- **convolution logicielle naïve** : le prétraitement (`pretraiterCanal`) utilise la convolution directe $O(N \cdot L)$ en `Float64Array`, car il opère sur 767 × 512 valeurs, une fois par changement de position (pas de contrainte temps réel).
 
 ### 3.2 Spécificités numériques
 
