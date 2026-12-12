@@ -1,8 +1,8 @@
 # Modèle paramétrique de proximité — considérations physiques et mathématiques
 
-**SOFA_Emulator v4.2** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v4.3** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
-Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V4.2) : curseur « Distance de rendu » (pourcentage de la distance de mesure : 100 % = point neutre depuis la V4.2) de l'étape 2 du module Rendu, actif en lecture, en export WAV et en export CSV ; le gain 1/r de l'étape 6 est neutralisable séparément par sa case à cocher.
+Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V4.3) : curseur « Distance de rendu » (pourcentage de la distance de mesure : 100 % = point neutre depuis la V4.2) de l'étape 2 du module Rendu, actif en lecture, en export WAV et en export CSV ; le gain 1/r de l'étape 6 est neutralisable séparément par sa case à cocher.
 
 ---
 
@@ -140,9 +140,11 @@ Le pipeline de `traiterHRIR()` (après `getHRIR()`, étape 1 d'acquisition) est 
 2. **prétraitement de proximité** : les filtres sont intégrés aux canaux à phase nulle, par FFT sur le module (`pretraiterProximite`) ;
 3. rééchantillonnage (sinc fenêtré ou linéaire) si la fréquence cible diffère de celle du SOFA ;
 4. **troncature temporelle** : nombre d'échantillons par position fixé par l'utilisateur (fondu de sortie en demi-cosinus, 0 ou plus grand que la longueur disponible = coefficients complets) ;
-5. **normalisation d'énergie** calculée sur la longueur finale (énergie unitaire sur L+R, préserve l'ILD ; l'amplitude est constante quel que soit le paramètre de troncature) ;
+5. **normalisation d'énergie** calculée sur la longueur finale (énergie 2 sur L+R, soit l'unité par oreille en moyenne depuis la V4.3, préserve l'ILD ; l'amplitude est constante quel que soit le paramètre de troncature, et la sortie stéréo est au niveau de l'entrée mono envoyée direct sur les deux oreilles) ;
 6. **gain de distance $1/r$** appliqué **après** la normalisation, neutralisable par la case à cocher « Appliquer le gain 1/r » du module Rendu (gain unitaire, la chaîne reste à 7 étapes) ;
 7. quantification float16 (si sélectionnée), en **dernier**.
+
+La case « Activer la spatialisation » de l'étape 1 (V4.3) court-circuite la convolution : chaque source mono est envoyée direct sur les deux oreilles (noyau identité), sans passer par la chaîne des 7 étapes — l'export WAV suit l'état de la case, l'export CSV est désactivé (les coefficients de proximité ne jouent pas).
 
 Le point 6 est crucial : la normalisation d'énergie (étape 5) rendrait le gain $1/r$ inutile si elle était appliquée après lui ; l'ordre normalisation → gain garantit que le niveau de distance survit, tout en conservant l'ILD (la normalisation est commune aux deux oreilles). La quantification float16 s'applique en dernier : **le CSV exporté est exactement le signal qui joue**, correction de proximité comprise.
 
@@ -183,7 +185,8 @@ Plage du curseur : 1 % à 200 % (pas 1 % ; depuis la V4.2, distance $r = R_0 \ti
 | Source devant (0°), 25 cm | corrections symétriques, gain +15 dB (plafonné) | $c_L = c_R = -0{,}74$ dB, gain +15 dB ✓ |
 | Source latérale (90°), 25 cm | oreille proche boostée, opposée atténuée | $c_R = +4{,}92$, $c_L = -3{,}26$, ILD grave **8,18 dB** ✓ |
 | À la distance de mesure $R_0$ (toute direction) | corrections nulles | $c_L = c_R = 0$ exactement (0°, 37°/−42°, 90°) ✓ |
-| Point neutre à 100 % du curseur (V4.2, toute direction) | gain 0 dB, corrections nulles, A/B sans effet | $g = 0$, $c_L = c_R = 0$ à $10^{-9}$ près, noyaux identiques, énergie 1,00 ✓ |
+| Point neutre à 100 % du curseur (V4.2, toute direction) | gain 0 dB, corrections nulles, A/B sans effet | $g = 0$, $c_L = c_R = 0$ à $10^{-9}$ près, noyaux identiques ✓ |
+| Niveau de sortie vs mixage direct (V4.3) | source au centre à 0 dB du direct | énergie 2 (1 par oreille), bruit blanc : ±0,04 dB, gain maître unité ✓ |
 | À 2 m | effet résiduel négligeable | ±0,1 dB, gain −1,41 dB ✓ |
 | Gain DC du filtre de proximité | $10^{c/20}$ | exact au centième de dB ✓ |
 | Longueur de canal prétraité | $256 + 511 = 767$ | 767 ✓ |
