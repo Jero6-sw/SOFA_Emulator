@@ -148,8 +148,10 @@
     </div>
     <div class="card spectro">
       <h2>4 · Analyse spectrale</h2>
-      <div class="stats" style="margin:0 0 6px 0">Bargraph temps réel du mixage stéréo en sortie : 64 barres logarithmiques de 30 Hz à 16 kHz, échelle de −80 à 0 dB — capuchons blancs : maximum de chaque barre sur les 3 dernières secondes (maintien 3 s puis chute à 20 dB/s). L'analyse est branchée après le mixage maître : elle n'altère ni le son, ni les exports WAV/CSV.</div>
+      <div class="stats" style="margin:0 0 6px 0">Bargraph stéréo temps réel du mixage en sortie : 64 barres logarithmiques de 30 Hz à 16 kHz, échelle de −80 à 0 dB, canal gauche en bleu et canal droit en orange — capuchons blancs : maximum de chaque barre sur les 3 dernières secondes (maintien 3 s puis chute à 20 dB/s). L'analyse est branchée après le mixage maître : elle n'altère ni le son, ni les exports WAV/CSV.</div>
       <canvas id="spec" width="340" height="240" style="width:100%;height:240px;background:#0d1524;border-radius:8px"></canvas>
+      <div class="stats" style="margin-top:8px" id="metriques">Métriques ITD / ILD : en attente d'un fichier SOFA…</div>
+      <button id="play2" disabled>▶ Lecture</button>
     </div>
 </div>
 <div class="card" style="margin-top:20px">
@@ -160,7 +162,7 @@
         · Chaque son est mixé en mono, filtré par ses propres HRIR (convolution), puis le mixage des 3 sources sort sur la même paire stéréo.<br>
         · Codage 16 bits&nbsp;: les coefficients sont quantifiés en demi-précision IEEE-754 avant convolution, export WAV et CSV (test d'écoute du codage).<br>
         · Distance de rendu&nbsp;: modèle paramétrique de proximité (sphère rigide, gain 1/r + filtres de proximité des graves à 350 Hz, Duda &amp; Martens 1998) intégré aux coefficients par prétraitement — réglée en pourcentage au curseur de l'étape 2 (1&nbsp;% à 200&nbsp;%, 1&nbsp;% permettant de tester la dégradation en extrême proche, toutes les corrections restant bornées à ±15&nbsp;dB ; 100&nbsp;% = réglage par défaut des versions précédentes) — gain 1/r neutralisable par la case à cocher de l'étape 6 — actif en lecture, export WAV et export CSV.<br>
-        · Analyse spectrale temps réel (module 4)&nbsp;: bargraph du mixage en sortie (30 Hz à 16 kHz, −80 à 0 dB) avec maxima glissants sur 3 s — purement visuelle, sans effet sur le son ni sur les exports.<br>
+        · Analyse spectrale temps réel (module 4)&nbsp;: bargraph stéréo du mixage en sortie (30 Hz à 16 kHz, −80 à 0 dB, canal gauche en bleu et canal droit en orange) avec maxima glissants sur 3 s, bouton lecture/stop dupliqué sous le bargraph et métriques ITD / ILD de la source sélectionnée recalculées à 300 Hz et 1 kHz (signe + : avance ou niveau supérieur à l'oreille gauche) — purement visuelles, sans effet sur le son ni sur les exports.<br>
         · Chaîne de traitement des coefficients en 7 étapes (acquisition, prétraitement, rééchantillonnage, troncature temporelle, normalisation d'énergie, gain de distance, quantification) — la normalisation est calculée sur la longueur finale, l'amplitude reste donc constante quel que soit le nombre d'échantillons ; identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.
       </div>
     </div>
@@ -168,7 +170,7 @@
 <script>
 "use strict";
 /* ================= Version affichée en haut à gauche ================= */
-const VERSION="3.8"; // numéro de version GitHub de SOFA_Emulator (V3.8 : page réorganisée — SOFA et boutons en haut, sources côte à côte, réglages du rendu en 2 colonnes, bargraph à droite)
+const VERSION="3.9"; // numéro de version GitHub de SOFA_Emulator (V3.9 : bargraph stéréo à 2 couleurs, bouton lecture/stop dupliqué sous le bargraph, métriques ITD / ILD temps réel à 300 Hz et 1 kHz)
 const DATE_VERSION="12/12/2026"; // date de publication de cette version
 document.getElementById("ver").innerHTML=`<b>SOFA_Emulator v${VERSION}</b> · ${DATE_VERSION} · SOFA_Emulator`; // badge fixe en haut à gauche
 
@@ -749,7 +751,11 @@ function startGraph(){ // construit le graphe : chaque source → son convolveur
   const master=ctx.createGain(); master.gain.value=0.5; // gain maître du mixage (-6 dB de sécurité)
   specNoeud=ctx.createAnalyser(); specNoeud.fftSize=4096; specNoeud.smoothingTimeConstant=0.75; // analyseur du module 4 : FFT 4096 points, lissage temporel de 75 % (convolution temps réel inchangée)
   master.connect(specNoeud); specNoeud.connect(ctx.destination); // sortie unique : mixage maître → analyseur (transparent) → haut-parleurs
-  specMaxV.fill(SPEC_DBMIN); specMaxT.fill(0); // remise à zéro des maxima glissants du bargraph à chaque lecture
+  const sep=ctx.createChannelSplitter(2); // séparateur stéréo du mixage maître (branche d'analyse uniquement, le chemin audio reste inchangé)
+  specL=ctx.createAnalyser(); specR=ctx.createAnalyser(); // deux analyseurs indépendants, un par oreille (gauche et droite)
+  specL.fftSize=4096; specR.fftSize=4096; specL.smoothingTimeConstant=0.75; specR.smoothingTimeConstant=0.75; // même résolution et même lissage que l'analyseur historique
+  master.connect(sep); sep.connect(specL,0); sep.connect(specR,1); // branchement parallèle : maître → séparateur → analyseurs G et D (convolution temps réel inchangée)
+  specMaxVL.fill(SPEC_DBMIN); specMaxTL.fill(0); specMaxVR.fill(SPEC_DBMIN); specMaxTR.fill(0); // remise à zéro des maxima glissants des deux voies du bargraph à chaque lecture
   for(let i=0;i<3;i++){ // pour chaque source chargée
     if(!sources[i].loaded){ nodes[i]=null; continue; } // source absente : pas de nœud
     const conv=ctx.createConvolver(); conv.normalize=false; // convolveur sans normalisation interne (on gère nous-mêmes)
@@ -763,20 +769,25 @@ function startGraph(){ // construit le graphe : chaque source → son convolveur
     nodes[i]={src, conv, gain}; // mémorisation des nœuds de la source i
   }
 }
-$("play").onclick=async ()=>{ // bouton lecture/stop
+async function basculeLecture(){ // bascule lecture/stop partagée par les deux boutons (carte 1 et module 4)
   if(!sofa || !sources.some(s=>s.loaded)) return; // il faut un SOFA et au moins un son
   if(playing){ stop(); return; } // déjà en lecture → on s'arrête
   await ctx.resume(); // reprise du contexte audio (autoplay policy)
   startGraph(); // construction du graphe multi-sources
-  playing=true; $("play").textContent="⏸ Stop"; // état et libellé du bouton
+  playing=true; majBoutonsLecture(); // état global et libellés des deux boutons
   updateStats(); // rafraîchit les informations
-};
+}
+function majBoutonsLecture(){ // met à jour le libellé des deux boutons lecture/stop selon l'état
+  const t=playing?"⏸ Stop":"▶ Lecture"; // libellé courant selon l'état de lecture
+  $("play").textContent=t; $("play2").textContent=t; // bouton de la carte 1 et doublon du module 4, toujours synchrones
+}
+$("play").onclick=basculeLecture; $("play2").onclick=basculeLecture; // les deux boutons déclenchent la même bascule
 function stop(){ // arrêt propre de toutes les lectures
   for(let i=0;i<3;i++){ // pour chaque source
     if(nodes[i]&&nodes[i].src){ try{nodes[i].src.stop();}catch{} } // arrête la source si elle existe
     nodes[i]=null; // libère la référence
   }
-  playing=false; $("play").textContent="▶ Lecture"; // état et libellé du bouton
+  playing=false; majBoutonsLecture(); // état et libellés des deux boutons lecture/stop
 }
 /* ---- gestionnaires de rotation indépendante : une case par source A/B/C ---- */
 for(let i=0;i<3;i++){ // pour chaque source (A, B, C)
@@ -874,21 +885,24 @@ $("export").onclick=async ()=>{ // bouton d'export du rendu spatialisé
 };
 function refreshButtons(){ // active/désactive les boutons selon l'état
   const ok=sofa && sources.some(s=>s.loaded); // lecture et export WAV : SOFA + au moins une source
-  $("play").disabled=!ok; $("export").disabled=!ok; $("dist").disabled=!sofa; $("gdist").disabled=!sofa; $("npts").disabled=!sofa; // lecture, WAV, distance, gain de distance, troncature (SOFA requis)
+  $("play").disabled=!ok; $("play2").disabled=!ok; $("export").disabled=!ok; $("dist").disabled=!sofa; $("gdist").disabled=!sofa; $("npts").disabled=!sofa; // lecture (les deux boutons), WAV, distance, gain de distance, troncature (SOFA requis)
   for(let i=0;i<3;i++) $("rot"+i).disabled=!(sofa && sources[i].loaded); // chaque case de rotation : SOFA + son de cette source
   $("csv").disabled=!sofa; // l'export CSV ne nécessite que le SOFA
 }
 const _origUpdate=updateStats; // conserve la fonction d'origine
-updateStats=function(){ _origUpdate(); refreshButtons(); }; // chaque mise à jour des stats rafraîchit aussi les boutons
+updateStats=function(){ _origUpdate(); refreshButtons(); majMetriques(); }; // chaque mise à jour des stats rafraîchit aussi les boutons et les métriques ITD / ILD
 
 /* ---- Module 4 · Analyse spectrale : bargraph temps réel du mixage, maxima glissants sur 3 s ---- */
 let specNoeud=null; // AnalyserNode branché après le mixage maître (transparent pour le son, absent des exports WAV/CSV)
+let specL=null, specR=null; // analyseurs stéréo du module 4 (canal gauche et canal droit), branchés en parallèle après le mixage maître
 const SPEC_BARRES=64, SPEC_FMIN=30, SPEC_FMAX=16000, SPEC_DBMIN=-80; // 64 barres logarithmiques de 30 Hz à 16 kHz, échelle de -80 dB à 0 dB
-const specData=new Float32Array(2048); // tampon des 2048 bins de la FFT (fftSize 4096 → 2048 fréquences)
-const specMaxV=new Float32Array(SPEC_BARRES); // maximum courant de chaque barre (capuchon blanc du bargraph)
-const specMaxT=new Float32Array(SPEC_BARRES); // date (ms) du dernier maximum de chaque barre
+const specDataL=new Float32Array(2048), specDataR=new Float32Array(2048); // tampons des 2048 bins de la FFT de chaque oreille (fftSize 4096 → 2048 fréquences)
+const specMaxVL=new Float32Array(SPEC_BARRES); // maximum courant de chaque barre du canal gauche (capuchon blanc du bargraph)
+const specMaxTL=new Float32Array(SPEC_BARRES); // date (ms) du dernier maximum de chaque barre du canal gauche
+const specMaxVR=new Float32Array(SPEC_BARRES); // maximum courant de chaque barre du canal droit (capuchon blanc du bargraph)
+const specMaxTR=new Float32Array(SPEC_BARRES); // date (ms) du dernier maximum de chaque barre du canal droit
 let specPrec=0; // date de la trame précédente (pour la vitesse de chute des maxima au-delà de 3 s)
-function specDessine(ts){ // tracé d'une image : barres du spectre temps réel + maxima maintenus 3 s puis en chute
+function specDessine(ts){ // tracé d'une image : barres stéréo du spectre temps réel (gauche en bleu, droite en orange) + maxima maintenus 3 s puis en chute
   const c=$("spec"), g=c.getContext("2d"); // canvas du module 4 et son contexte de tracé
   const W=c.width, H=c.height, GX=38, GH=18; // dimensions totales, marge gauche (labels dB) et marge basse (labels Hz)
   const pw=W-GX-8, ph=H-GH-8; // zone utile du tracé
@@ -904,34 +918,92 @@ function specDessine(ts){ // tracé d'une image : barres du spectre temps réel 
     g.beginPath(); g.moveTo(x,8); g.lineTo(x,8+ph); g.stroke(); // ligne de fréquence
     g.fillText(lbl,x-6,H-5); // étiquette de fréquence
   }
-  if(!specNoeud||!ctx){ // aucun contexte audio encore actif : message d'attente
-    g.fillStyle="#5b6b80"; g.font="12px sans-serif"; g.fillText("Spectre du mixage en sortie — en attente de lecture…",GX+10,H/2); // texte explicite tant que rien ne joue
+  g.fillStyle="#4a9eff"; g.fillRect(W-64,12,8,8); g.fillStyle="#c4cede"; g.fillText("G",W-53,20); // légende : carré bleu et lettre G (canal gauche)
+  g.fillStyle="#ff9a3d"; g.fillRect(W-32,12,8,8); g.fillStyle="#c4cede"; g.fillText("D",W-21,20); // légende : carré orange et lettre D (canal droit)
+  if(!specL||!specR||!ctx){ // aucun contexte audio encore actif : message d'attente
+    g.fillStyle="#5b6b80"; g.font="12px sans-serif"; g.fillText("Spectre stéréo du mixage en sortie — en attente de lecture…",GX+10,H/2); // texte explicite tant que rien ne joue
     specPrec=0; requestAnimationFrame(specDessine); return; // trame suivante, rien d'autre à tracer
   }
-  specNoeud.getFloatFrequencyData(specData); // mesure courante en dB de chaque bin de la FFT
+  specL.getFloatFrequencyData(specDataL); specR.getFloatFrequencyData(specDataR); // mesures courantes en dB des bins de la FFT de chaque oreille
   const bw=ctx.sampleRate/4096; // largeur en Hz d'un bin de la FFT à la fréquence réelle du contexte
   const dt=specPrec? ts-specPrec : 16; // durée (ms) depuis la trame précédente (16 ms par défaut à la première image)
   specPrec=ts; // mémorisation de la date pour la trame suivante
-  const grad=g.createLinearGradient(0,8+ph,0,8); // dégradé vertical façon bargraph professionnel
-  grad.addColorStop(0,"#22c55e"); grad.addColorStop(0.65,"#84cc16"); grad.addColorStop(0.85,"#eab308"); grad.addColorStop(1,"#ef4444"); // paliers vert → jaune → rouge
-  const barW=pw/SPEC_BARRES; // largeur d'une barre en pixels
+  const barW=pw/SPEC_BARRES, demiW=Math.max(1,barW/2-0.5); // largeur d'une barre et largeur d'une demi-barre (une oreille par demi-barre)
   for(let i=0;i<SPEC_BARRES;i++){ // pour chaque barre du bargraph
     const f0=SPEC_FMIN*Math.pow(SPEC_FMAX/SPEC_FMIN,i/SPEC_BARRES), f1=SPEC_FMIN*Math.pow(SPEC_FMAX/SPEC_FMIN,(i+1)/SPEC_BARRES); // bornes en Hz de la barre i (échelle logarithmique)
-    let v=-Infinity; // valeur (dB) maximale des bins couverts par la barre
-    for(let k=Math.max(1,Math.floor(f0/bw)); k<=Math.min(specData.length-1,Math.ceil(f1/bw)); k++){ // parcours des bins FFT de la barre
-      if(isFinite(specData[k])) v=Math.max(v,specData[k]); // maximum des bins mesurés (le silence peut donner -Infinity)
+    const k0=Math.max(1,Math.floor(f0/bw)), k1=Math.min(specDataL.length-1,Math.ceil(f1/bw)); // bornes des bins FFT couverts par la barre
+    let vL=-Infinity, vR=-Infinity; // valeurs (dB) maximales des bins couverts pour chaque oreille
+    for(let k=k0;k<=k1;k++){ // parcours des bins FFT de la barre
+      if(isFinite(specDataL[k])) vL=Math.max(vL,specDataL[k]); // maximum des bins mesurés à gauche (le silence peut donner -Infinity)
+      if(isFinite(specDataR[k])) vR=Math.max(vR,specDataR[k]); // maximum des bins mesurés à droite
     }
-    if(!isFinite(v)) v=SPEC_DBMIN; // barre sans mesure exploitable : niveau plancher
-    v=Math.max(SPEC_DBMIN,Math.min(0,v)); // saturation de l'affichage entre -80 dB et 0 dB
-    if(v>=specMaxV[i]){ specMaxV[i]=v; specMaxT[i]=ts; } // nouveau maximum : mémorisation de la valeur et de la date
-    else if(ts-specMaxT[i]>3000){ specMaxV[i]=Math.max(v,specMaxV[i]-dt*0.02); } // 3 s sans nouveau maximum : chute du capuchon à 20 dB/s
-    const x=GX+i*barW, hB=ph*(v-SPEC_DBMIN)/-SPEC_DBMIN; // abscisse de la barre et sa hauteur depuis le bas de la zone
-    g.fillStyle=grad; g.fillRect(x,yNiv(v),Math.max(1,barW-1),Math.max(1,hB)); // barre du spectre temps réel
-    g.fillStyle="#f4f7fb"; g.fillRect(x,yNiv(specMaxV[i]),Math.max(1,barW-1),2); // capuchon blanc du maximum glissant sur 3 s
+    if(!isFinite(vL)) vL=SPEC_DBMIN; // barre gauche sans mesure exploitable : niveau plancher
+    if(!isFinite(vR)) vR=SPEC_DBMIN; // barre droite sans mesure exploitable : niveau plancher
+    vL=Math.max(SPEC_DBMIN,Math.min(0,vL)); vR=Math.max(SPEC_DBMIN,Math.min(0,vR)); // saturation de l'affichage entre -80 dB et 0 dB
+    if(vL>=specMaxVL[i]){ specMaxVL[i]=vL; specMaxTL[i]=ts; } // nouveau maximum gauche : mémorisation de la valeur et de la date
+    else if(ts-specMaxTL[i]>3000){ specMaxVL[i]=Math.max(vL,specMaxVL[i]-dt*0.02); } // 3 s sans nouveau maximum : chute du capuchon gauche à 20 dB/s
+    if(vR>=specMaxVR[i]){ specMaxVR[i]=vR; specMaxTR[i]=ts; } // nouveau maximum droit : mémorisation de la valeur et de la date
+    else if(ts-specMaxTR[i]>3000){ specMaxVR[i]=Math.max(vR,specMaxVR[i]-dt*0.02); } // 3 s sans nouveau maximum : chute du capuchon droit à 20 dB/s
+    const x=GX+i*barW; // abscisse de la barre courante
+    g.fillStyle="#4a9eff"; g.fillRect(x,yNiv(vL),demiW,Math.max(1,ph*(vL-SPEC_DBMIN)/-SPEC_DBMIN)); // demi-barre bleue : spectre temps réel du canal gauche
+    g.fillStyle="#ff9a3d"; g.fillRect(x+barW/2,yNiv(vR),demiW,Math.max(1,ph*(vR-SPEC_DBMIN)/-SPEC_DBMIN)); // demi-barre orange : spectre temps réel du canal droit
+    g.fillStyle="#f4f7fb"; g.fillRect(x,yNiv(specMaxVL[i]),demiW,2); g.fillRect(x+barW/2,yNiv(specMaxVR[i]),demiW,2); // capuchons blancs des maxima glissants sur 3 s de chaque oreille
   }
   requestAnimationFrame(specDessine); // programmation de la trame suivante
 }
 requestAnimationFrame(specDessine); // démarrage de la boucle d'affichage du module 4
+
+/* ---- Module 4bis · Métriques binaurales ITD / ILD à 300 Hz et 1 kHz, recalculées à chaque changement de position ou de réglage ---- */
+const MET_FREQS=[300,1000]; // deux fréquences d'analyse des métriques : 300 Hz (grave) et 1 kHz (médium)
+const MET_Q=2, MET_SEC=2; // facteur de qualité du passe-bande et nombre d'étages identiques en cascade
+function bpPasseBande(x, f0, sr){ // filtre passe-bande RBJ (gain unitaire à la résonance) appliqué au tableau x, MET_SEC étages en cascade
+  const w0=2*Math.PI*f0/sr, al=Math.sin(w0)/(2*MET_Q), cs=Math.cos(w0); // pulsation réduite, alpha et cosinus du filtre centré sur f0
+  const b0=al/(1+al), b2=-al/(1+al), a1=-2*cs/(1+al), a2=(1-al)/(1+al); // coefficients du passe-bande RBJ normalisés par a0 = 1+alpha
+  let sig=x; // signal d'entrée de l'étage courant (remplacé par la sortie à chaque étage)
+  for(let pass=0;pass<MET_SEC;pass++){ // MET_SEC étages identiques en cascade pour resserrer la bande d'analyse
+    const out=new Float64Array(x.length); // sortie de l'étage courant
+    let x1=0,x2=0,y1=0,y2=0; // mémoires de l'étage : deux derniers échantillons d'entrée et de sortie
+    for(let n=0;n<x.length;n++){ // pour chaque échantillon du signal
+      const xn=sig[n]; // entrée courante de l'étage
+      const yn=b0*xn+b2*x2-a1*y1-a2*y2; // équation aux différences du passe-bande (coefficients déjà normalisés)
+      x2=x1; x1=xn; y2=y1; y1=yn; out[n]=yn; // décalage des mémoires et écriture de la sortie de l'étage
+    }
+    sig=out; // la sortie de l'étage devient l'entrée du suivant
+  }
+  return sig; // signal filtré autour de f0
+}
+function metriquesHRIR(L, R, f0, sr){ // mesure du couple HRIR dans la bande de f0 : ITD (ms) et ILD (dB) — signe + : avance ou niveau supérieur à gauche
+  const Lb=bpPasseBande(L,f0,sr), Rb=bpPasseBande(R,f0,sr); // canaux filtrés autour de f0 (analyse en bande étroite)
+  const K=Math.min(Lb.length-1, Math.round(sr*0.0015)); // retard exploré : ±1,5 ms (marge large au-delà du retard physique maximal ~0,7 ms)
+  let eL=0, eR=0; // énergies des deux canaux dans la bande d'analyse
+  for(let n=0;n<Lb.length;n++){ eL+=Lb[n]*Lb[n]; eR+=Rb[n]*Rb[n]; } // sommes des carrés des signaux filtrés
+  const norm=1/Math.sqrt(Math.max(eL*eR,1e-24)); // normalisation commune des scores de corrélation (garde-fou anti-division-par-zéro)
+  const scores=new Float64Array(2*K+1); // score de corrélation pour chaque retard exploré
+  for(let k=-K;k<=K;k++){ // pour chaque retard (k > 0 : l'oreille droite reçoit le son plus tard)
+    let s=0; // accumulateur de corrélation croisée du retard k
+    if(k>=0){ for(let n=0;n+k<Lb.length;n++){ s+=Lb[n]*Rb[n+k]; } } // corrélation L[n]·R[n+k] sur la fenêtre commune valide
+    else{ for(let n=0;n-k<Lb.length;n++){ s+=Lb[n-k]*Rb[n]; } } // corrélation L[n-k]·R[n] sur la fenêtre commune valide
+    scores[k+K]=s*norm; // score normalisé du retard k
+  }
+  let kMax=0; // indice du pic de corrélation
+  for(let k=1;k<scores.length;k++){ if(scores[k]>scores[kMax]) kMax=k; } // recherche du score maximal
+  let dec=0; // affinage sous-échantillon du pic (fraction d'échantillon)
+  if(kMax>0&&kMax<scores.length-1){ // pic à l'intérieur de la plage : interpolation parabolique des trois scores voisins
+    const ym=scores[kMax-1], y0=scores[kMax], yp=scores[kMax+1]; // trois scores autour du pic
+    const den=ym-2*y0+yp; // dénominateur de l'interpolation parabolique
+    if(Math.abs(den)>1e-12) dec=Math.max(-0.5,Math.min(0.5,0.5*(ym-yp)/den)); // décalage fractionnaire borné à ±0,5 échantillon
+  }
+  return { itd:(kMax-K+dec)/sr*1000, ild:10*Math.log10((eL+1e-24)/(eR+1e-24)) }; // ITD en ms (positive si l'oreille droite est en retard) et ILD en dB (positif si l'oreille gauche est plus forte)
+}
+function majMetriques(){ // recalcule et affiche les métriques ITD / ILD de la source sélectionnée à 300 Hz et 1 kHz (temps réel à chaque changement)
+  const el=$("metriques"); // panneau des métriques situé sous le bargraph
+  if(!sofa){ el.textContent="Métriques ITD / ILD : en attente d'un fichier SOFA…"; return; } // pas de SOFA chargé : message d'attente
+  const az=+$("az"+active).value, elv=+$("el"+active).value, sr=ctx?ctx.sampleRate:sofa.sr; // position courante de la source sélectionnée et fréquence de travail
+  const hr=getHRIR(az, elv, $("interp").checked); // ÉTAPE 1 — même acquisition que la chaîne : HRIR interpolé de la source sélectionnée
+  const t=traiterHRIR(hr.L, hr.R, az, elv, sr); // ÉTAPES 2 à 7 — exactement les coefficients réellement convolvés (proximité, troncature, gain…)
+  const m=MET_FREQS.map(f=>metriquesHRIR(t.L, t.R, f, sr)); // une mesure ITD / ILD par fréquence d'analyse (300 Hz et 1 kHz)
+  el.innerHTML=`Source ${"ABC"[active]} — ITD : ${m[0].itd.toFixed(3)} ms à 300 Hz · ${m[1].itd.toFixed(3)} ms à 1 kHz<br>ILD : ${m[0].ild.toFixed(1)} dB à 300 Hz · ${m[1].ild.toFixed(1)} dB à 1 kHz — signe + : avance ou niveau supérieur à l'oreille gauche`; // affichage des métriques fraîches sous le bargraph
+}
 </script>
 </body>
 </html>
