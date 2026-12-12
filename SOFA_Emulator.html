@@ -100,7 +100,8 @@
       <div class="stats" style="margin-top:6px">Énergie unitaire sur les deux oreilles, calculée sur la longueur finale (après troncature) : amplitude constante quel que soit le nombre d'échantillons (automatique, sans réglage).</div>
       <label class="row" style="margin-top:12px"><b>Étape 6 · Gain de distance</b></label>
       <label class="row" style="margin-top:8px">Distance de rendu (%) <span id="distV">100 %</span></label>
-      <input type="range" id="dist" min="25" max="200" step="5" value="100" disabled>
+      <input type="range" id="dist" min="1" max="200" step="1" value="100" disabled>
+      <div class="check"><input type="checkbox" id="gdist" checked disabled><label for="gdist">Appliquer le gain 1/r (décocher pour neutraliser l'étape 6)</label></div>
       <label class="row" style="margin-top:12px"><b>Étape 7 · Quantification</b></label>
       <label class="row" style="margin-top:8px">Codage des coefficients <span id="precV">float32</span></label>
       <select id="prec">
@@ -123,7 +124,7 @@
         · Fichiers HDF5/NetCDF-4 non lus&nbsp;: convertissez avec <code>scipy.io.netcdf</code> ou <code>netCDF4</code> (<code>sofa → netcdf3</code>).<br>
         · Chaque son est mixé en mono, filtré par ses propres HRIR (convolution), puis le mixage des 3 sources sort sur la même paire stéréo.<br>
         · Codage 16 bits&nbsp;: les coefficients sont quantifiés en demi-précision IEEE-754 avant convolution, export WAV et CSV (test d'écoute du codage).<br>
-        · Distance de rendu&nbsp;: modèle paramétrique de proximité (sphère rigide, gain 1/r + filtres de proximité des graves à 350 Hz, Duda &amp; Martens 1998) intégré aux coefficients par prétraitement — réglée en pourcentage (25&nbsp;% à 200&nbsp;%, 100&nbsp;% = réglage par défaut des versions précédentes) — actif en lecture, export WAV et export CSV.<br>
+        · Distance de rendu&nbsp;: modèle paramétrique de proximité (sphère rigide, gain 1/r + filtres de proximité des graves à 350 Hz, Duda &amp; Martens 1998) intégré aux coefficients par prétraitement — réglée en pourcentage (1&nbsp;% à 200&nbsp;%, 1&nbsp;% permettant de tester la dégradation en extrême proche, toutes les corrections restant bornées à ±15&nbsp;dB ; 100&nbsp;% = réglage par défaut des versions précédentes) — gain 1/r neutralisable par case à cocher — actif en lecture, export WAV et export CSV.<br>
         · Chaîne de traitement des coefficients en 7 étapes (acquisition, prétraitement, rééchantillonnage, troncature temporelle, normalisation d'énergie, gain de distance, quantification) — la normalisation est calculée sur la longueur finale, l'amplitude reste donc constante quel que soit le nombre d'échantillons ; identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.
       </div>
     </div>
@@ -133,7 +134,7 @@
 <script>
 "use strict";
 /* ================= Version affichée en haut à gauche ================= */
-const VERSION="3.5"; // numéro de version GitHub de SOFA_Emulator (V3.5 : filtres de proximité — étagère remplacé par le terme fonctionnel)
+const VERSION="3.6"; // numéro de version GitHub de SOFA_Emulator (V3.6 : proximité testable à 1 % et gain de distance neutralisable par case à cocher)
 const DATE_VERSION="12/12/2026"; // date de publication de cette version
 document.getElementById("ver").innerHTML=`<b>SOFA_Emulator v${VERSION}</b> · ${DATE_VERSION} · SOFA_Emulator`; // badge fixe en haut à gauche
 
@@ -496,6 +497,10 @@ $("dist").oninput=()=>{ // distance de rendu (pourcentage, étape 6) : reprétra
   if(playing)applyHRIR(); // si lecture en cours : les HRIR sont reprétraités à la nouvelle distance
   updateStats(); // rafraîchit les informations
 };
+$("gdist").onchange=()=>{ // gain de distance (étape 6) : case à cocher pour neutraliser le gain 1/r sans toucher au reste de la chaîne
+  if(playing)applyHRIR(); // si lecture en cours : les HRIR sont recalculés avec ou sans gain de distance
+  updateStats(); // rafraîchit les informations
+};
 $("npts").oninput=()=>{ // échantillons par position : troncature temporelle (étape 4) pilotée par l'utilisateur
   const p=+($("npts").value)||0; // paramètre : 0 ou champ vide/invalide = pas de troncature (complet)
   $("nptsV").textContent = p>0 ? p+" échantillons" : "complet"; // étiquette du champ
@@ -513,7 +518,7 @@ function updateStats(){ // met à jour le panneau du module Rendu : .sofa initia
   const p=+($("npts").value)||0; // paramètre de troncature de l'étape 4 (0 = complet)
   const s=[`Sortie : ${srOut} Hz · ${nFin} échantillons par position (${sofa.N} dans le .sofa → ${nCook} prétraités/rééchantillonnés${p>0 && nFin<nCook ? " → "+nFin+" tronqués (étape 4)" : " (complets)"})`, // ligne 1 : caractéristiques finales de la chaîne en 7 étapes
            `Coefficients : ${use16()?"float16 (demi-précision IEEE-754)":"float32 (IEEE-754)"}`, // ligne 2 : codage des coefficients choisi (étape 7)
-           `Distance de rendu : ${$("dist").value} % (modèle : gain 1/r + filtres de proximité des graves ${FREQ_PROX} Hz)`, // ligne 3 : distance en pourcentage (étape 6)
+           `Distance de rendu : ${$("dist").value} % (modèle : gain 1/r + filtres de proximité des graves ${FREQ_PROX} Hz${$("gdist").checked?"":" ; gain 1/r neutralisé"})`, // ligne 3 : distance en pourcentage et état du gain de distance (étape 6)
            `Troncature : ${p>0 ? p+" échantillons par position (fondu de sortie en demi-cosinus)" : "désactivée (coefficients complets)"}`]; // ligne 4 : troncature temporelle (étape 4)
   let any=false; // au moins une source chargée ?
   for(let i=0;i<3;i++){ // pour chaque source
@@ -590,7 +595,7 @@ $("flip").onchange=()=>{ if(playing)applyHRIR(); updateStats(); }; // bascule mi
 /* ================= Modèle de proximité paramétrique (sphère rigide, Duda & Martens 1998) ================= */
 const TETE_A=0.0875; // rayon de tête en mètres (sphère rigide, valeur moyenne adulte)
 const R0=1.7; // distance de mesure des HRTF en mètres (référence du gain 1/r : au-delà, aucun gain ajouté)
-function distR(){ return (+($("dist").value)||100)/100; } // distance de rendu en mètres : le curseur de l'étape 6 exprime un pourcentage de l'échelle historique du curseur (100 % = la valeur 1.00 par défaut des versions précédentes, 25 % = 0.25, 200 % = 2.00)
+function distR(){ return (+($("dist").value)||100)/100; } // distance de rendu en mètres : le curseur de l'étape 6 exprime un pourcentage de l'échelle historique du curseur (100 % = la valeur 1.00 par défaut des versions précédentes, 1 % = 0.01 en test de dégradation, 25 % = 0.25, 200 % = 2.00)
 const K_OMBRE=1.5; // coefficient d'ombre : amplification de l'ILD de proximité (calibrage perceptuel, 1 = géométrie pure)
 const FREQ_PROX=350; // fréquence de transition des filtres de proximité en Hz (correction pleine en dessous, nulle au-dessus de ~1 kHz)
 const L_PROX=512; // longueur de la réponse impulsionnelle du filtre de proximité en échantillons (~10 ms : le grave est résolu)
@@ -671,8 +676,9 @@ function traiterHRIR(Lbuf, Rbuf, azDeg, elDeg, sr){ // applique les étapes 2 à
   let e=0; for(let i=0;i<L.length;i++) e+=L[i]*L[i]+R[i]*R[i]; // énergie totale des deux canaux sur ce qui reste réellement
   const gn=1/Math.sqrt(Math.max(e,1e-12)); // gain de normalisation (garde-fou anti-division-par-zéro)
   for(let i=0;i<L.length;i++){ L[i]*=gn; R[i]*=gn; } // application du gain : énergie unitaire quel que soit le réglage de troncature
-  /* ÉTAPE 6 — gain de distance 1/r : appliqué APRÈS la normalisation (sinon celle-ci l'annulerait) */
-  for(let i=0;i<L.length;i++){ L[i]*=prox.g; R[i]*=prox.g; } // gain linéaire du modèle de proximité (pourcentage du curseur global)
+  /* ÉTAPE 6 — gain de distance 1/r : appliqué APRÈS la normalisation (sinon celle-ci l'annulerait) ; neutralisable par la case à cocher du module Rendu (gain unitaire : la chaîne reste à 7 étapes) */
+  const g6=$("gdist").checked===false ? 1 : prox.g; // gain réellement appliqué : 1 si l'utilisateur a décoché la case, sinon gain linéaire du modèle de proximité
+  for(let i=0;i<L.length;i++){ L[i]*=g6; R[i]*=g6; } // application du gain de distance (ou du gain unitaire si l'étape est neutralisée)
   /* ÉTAPE 7 — quantification : float16 IEEE-754 aller-retour en DERNIER — toutes les valeurs sont exactement sur la grille */
   if(use16()){ // si le sélecteur demande le codage float16
     for(let i=0;i<L.length;i++){ L[i]=quant16(L[i]); R[i]=quant16(R[i]); } // les coefficients deviennent exactement leurs valeurs float16
@@ -769,7 +775,7 @@ $("csv").onclick=()=>{ // bouton d'export CSV complet
     use16() ? "# valeurs: float16 IEEE-754 big-endian en hexadecimal (ex. 3c00 = 1.0)" : "# valeurs: float32 IEEE-754 big-endian en hexadecimal (ex. 3f800000 = 1.0)", // format des valeurs selon le sélecteur
     "# coordonnees: azimut/élévation en degres, convention SOFA (azimut antihoraire, 90=gauche)", // convention des coordonnées
     "# canaux: recepteur 1 = "+(sofa.earSwap?"droite (fichier inverse)":"gauche")+", recepteur 2 = "+(sofa.earSwap?"gauche":"droite"), // ordre réel des oreilles
-    "# distance de rendu: "+$("dist").value+" % (modele de proximite parametrique: gain 1/r + filtres de proximite graves "+FREQ_PROX+" Hz, sphere rigide, Duda & Martens 1998)", // distance en pourcentage (étape 6) et modèle de proximité appliqués à toutes les lignes
+    "# distance de rendu: "+$("dist").value+" % (modele de proximite parametrique: gain 1/r + filtres de proximite graves "+FREQ_PROX+" Hz, sphere rigide, Duda & Martens 1998"+($("gdist").checked?"":", gain 1/r neutralise")+")", // distance en pourcentage, état du gain et modèle de proximité appliqués à toutes les lignes
     "# troncature: "+(((+$("npts").value)||0)>0 ? (+$("npts").value)+" echantillons par position (fondu de sortie en demi-cosinus, "+FEN_TRONC+" echantillons max)" : "desactivee (coefficients complets)"), // étape 4 : troncature temporelle appliquée à toutes les lignes
     "m,azimut_deg,elevation_deg,"+cols.join(","), // ligne d'en-tête des colonnes : indice, azimut, élévation, puis L0..Ln et R0..Rn
   ];
@@ -832,7 +838,7 @@ $("export").onclick=async ()=>{ // bouton d'export du rendu spatialisé
 };
 function refreshButtons(){ // active/désactive les boutons selon l'état
   const ok=sofa && sources.some(s=>s.loaded); // lecture et export WAV : SOFA + au moins une source
-  $("play").disabled=!ok; $("export").disabled=!ok; $("dist").disabled=!sofa; $("npts").disabled=!sofa; // lecture, WAV, distance, troncature (SOFA requis)
+  $("play").disabled=!ok; $("export").disabled=!ok; $("dist").disabled=!sofa; $("gdist").disabled=!sofa; $("npts").disabled=!sofa; // lecture, WAV, distance, gain de distance, troncature (SOFA requis)
   for(let i=0;i<3;i++) $("rot"+i).disabled=!(sofa && sources[i].loaded); // chaque case de rotation : SOFA + son de cette source
   $("csv").disabled=!sofa; // l'export CSV ne nécessite que le SOFA
 }
