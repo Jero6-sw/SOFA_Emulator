@@ -171,14 +171,14 @@
         · Analyse spectrale temps réel (module 4)&nbsp;: bargraph stéréo du mixage en sortie (30 Hz à 16 kHz, −80 à 0 dB, canal gauche en bleu et canal droit en orange) avec maxima glissants sur 3 s, bouton lecture/stop dupliqué sous le bargraph et métriques ITD / ILD de la source sélectionnée recalculées à 300 Hz et 1 kHz (signe + : avance ou niveau supérieur à l'oreille gauche) — purement visuelles, sans effet sur le son ni sur les exports.<br>
         · Chaîne de traitement des coefficients en 7 étapes (acquisition, prétraitement 2a égalisation en champ diffus + 2b filtres de proximité, rééchantillonnage, troncature temporelle, normalisation d'énergie, gain de distance, quantification) — la normalisation est calculée sur la longueur finale vers une énergie de 2 (unitaire par oreille en moyenne), l'amplitude reste donc constante quel que soit le nombre d'échantillons et la sortie stéréo est au niveau de l'entrée mono envoyée direct sur les deux oreilles&nbsp;; identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.<br>
         · Niveau de sortie depuis la V4.3&nbsp;: gain maître du mixage à l'unité (plus de marge de saturation) et case « Activer la spatialisation » à l'étape 1 — décochée, chaque son mono est envoyé direct sur les deux oreilles (noyau identité, l'export WAV suit, l'export CSV est désactivé)&nbsp;: référence exacte du même fichier joué par un player, pour comparer à l'écoute.<br>
-        · Lissage temporel des coefficients depuis la V4.5&nbsp;: case par source (sous la rotation automatique) — chaque changement de noyau pendant la lecture (rotation, curseurs, prétraitements, troncature) est appliqué par fondu en demi-cosinus de 8 paliers de 12 ms au lieu d'une bascule instantanée&nbsp;; module entièrement indépendant&nbsp;: état final identique, exports WAV/CSV et chaîne des 7 étapes inchangés, case décochée = bascule d'origine&nbsp;: voir binaural_convolution.md.
+        · Moteur de convolution FIR maison depuis la V4.6&nbsp;: en lecture, le ConvolverNode est remplacé par un AudioWorklet qui réplique exactement l'implémentation visée en DSP/FPGA (convolution directe, banc de coefficients actif + banc cible, historique d'entrée jamais réinitialisé) — les nouveaux coefficients sont chargés un par un dans le banc cible sans toucher au rendu, puis le banc actif converge bloc par bloc (fondu de 32 blocs de 128 échantillons ≈ 85 ms, case « Fondu des coefficients » par source sous la rotation, reprise depuis l'état courant si une nouvelle cible arrive en cours de transition, coefficients intermédiaires quantifiés sur la grille float16 du sélecteur de précision)&nbsp;; plus aucune réinitialisation du moteur à chaque changement de noyau&nbsp;: les craquements disparaissent&nbsp;; si l'AudioWorklet est indisponible (contexte non sécurisé ou vieux navigateur), repli automatique sur le ConvolverNode historique à bascule directe&nbsp;; exports WAV/CSV inchangés (mêmes coefficients cibles)&nbsp;: voir binaural_convolution.md.
       </div>
     </div>
 
 <script>
 "use strict";
 /* ================= Version affichée en haut à gauche ================= */
-const VERSION="4.5"; // numéro de version GitHub de SOFA_Emulator (V4.5 : lissage temporel des coefficients à chaud — fondu en demi-cosinus de 8 paliers de 12 ms entre noyaux successifs, case par source, module indépendant)
+const VERSION="4.6"; // numéro de version GitHub de SOFA_Emulator (V4.6 : moteur de convolution FIR maison en AudioWorklet, miroir de l'implémentation DSP/FPGA — banc actif et banc cible, coefficients chargés un par un, fondu par blocs de 128 échantillons, repli ConvolverNode)
 const DATE_VERSION="12/12/2026"; // date de publication de cette version
 document.getElementById("ver").innerHTML=`<b>SOFA_Emulator v${VERSION}</b> · ${DATE_VERSION} · SOFA_Emulator`; // badge fixe en haut à gauche
 
@@ -406,7 +406,7 @@ function msg(t,good){ const m=$("msg"); m.textContent=t||""; m.className="msg"+(
     html+=`<label class="row">Gain <span id="gV${i}">0 dB</span></label>`; // étiquette + valeur de gain
     html+=`<input type="range" id="gain${i}" min="-24" max="12" step="1" value="0" disabled>`; // curseur de gain
     html+=`<div class="check" style="margin-top:10px"><input type="checkbox" id="rot${i}" disabled><label for="rot${i}">Rotation automatique de cette source (+2°/100 ms)</label></div>`; // case de rotation indépendante propre à la source i
-    html+=`<div class="check" style="margin-top:4px"><input type="checkbox" id="liss${i}" checked disabled><label for="liss${i}">Lissage temporel des coefficients (anti-craquements)</label></div></div>`; // case de lissage V4.5 juste sous la rotation : fondu entre noyaux successifs propre à la source i (ferme aussi le bloc source)
+    html+=`<div class="check" style="margin-top:4px"><input type="checkbox" id="liss${i}" checked disabled><label for="liss${i}">Fondu des coefficients (anti-craquements)</label></div></div>`; // case de fondu V4.6 juste sous la rotation : transition bloc par bloc du moteur FIR maison, propre à la source i (ferme aussi le bloc source)
   }
   $("srcBlocks").innerHTML=html; // injection des 3 blocs dans la page
 }
@@ -813,9 +813,10 @@ function longueurFinale(sr){ // longueur d'un canal après prétraitement (étap
 function hrirBuffer(azDeg, elDeg, sr){ // construit l'AudioBuffer stéréo du HRIR d'une source (chaîne des 7 étapes) ou le noyau identité du bypass
   if($("spat").checked===false){ // spatialisation désactivée (case de l'étape 1) : mixage direct du mono sur les deux oreilles
     const buf=ctx.createBuffer(2,1,sr); // tampon stéréo d'un seul échantillon (noyau identité)
-    buf.copyToChannel(new Float32Array([1]),0); // canal gauche = Dirac à n = 0
-    buf.copyToChannel(new Float32Array([1]),1); // canal droit = Dirac à n = 0
-    return {buf}; // convolution identité : yL = yR = x, le signal passe direct sur les deux casques
+    const dG=new Float32Array([1]), dD=new Float32Array([1]); // deux Dirac distincts à n = 0, un par oreille (le moteur maison transfère les deux bancs séparément)
+    buf.copyToChannel(dG,0); // canal gauche = Dirac à n = 0
+    buf.copyToChannel(dD,1); // canal droit = Dirac à n = 0
+    return {buf, N:1, Lf:dG, Rf:dD}; // tampon stéréo identité ET coefficients bruts pour le moteur FIR maison (V4.6)
   }
   const hr=getHRIR(azDeg, elDeg, $("interp").checked); // ÉTAPE 1 — acquisition : HRIR interpolé (3 points les plus proches) depuis le SOFA
   const t=traiterHRIR(hr.L, hr.R, azDeg, elDeg, sr); // ÉTAPES 2 à 7 — prétraitement, rééchantillonnage, troncature, normalisation, gain, quantification
@@ -824,49 +825,113 @@ function hrirBuffer(azDeg, elDeg, sr){ // construit l'AudioBuffer stéréo du HR
   for(let i=0;i<t.N;i++){ Lf[i]=t.L[i]; Rf[i]=t.R[i]; } // copie des coefficients traités
   buf.copyToChannel(Lf,0); // canal 0 = gauche
   buf.copyToChannel(Rf,1); // canal 1 = droite
-  return {buf}; // AudioBuffer prêt pour le ConvolverNode (convolution inchangée)
+  return {buf, N:t.N, Lf, Rf}; // AudioBuffer pour le repli ConvolverNode ET coefficients bruts pour le moteur FIR maison (V4.6, convolution inchangée)
 }
-/* ================= Module indépendant : lissage temporel des coefficients (V4.5) ================= */
-const LISS_PALIERS=8; // nombre de paliers intermédiaires d'une transition fondue (8 paliers de 12 ms ≈ 96 ms au total)
-const LISS_PAS_MS=12; // durée d'un palier en millisecondes : cadence d'écriture des noyaux intermédiaires (terme avant le pas de rotation de 100 ms)
-const lissGen=[0,0,0]; // génération de transition par source : les minuteurs d'une génération dépassée s'auto-annulent à leur réveil
-const lissG=[null,null,null], lissD=[null,null,null]; // derniers coefficients écrits pendant un fondu en cours (canal gauche/droit) : point de départ si une nouvelle cible arrive avant la fin
-function installerNoyau(i, buf){ // point d'entrée unique de l'installation d'un noyau dans le convolveur de la source i : affectation directe ou fondu par paliers (V4.5)
-  lissGen[i]++; // toute transition précédente de cette source devient obsolète (ses paliers s'annuleront seuls à leur réveil)
-  const gen=lissGen[i]; // génération de la présente installation
-  const conv=nodes[i]&&nodes[i].conv; // convolveur de la source (peut être absent si le graphe est arrêté)
-  if(!playing || !$("liss"+i).checked || !conv || !conv.buffer || !conv.buffer.length){ // hors lecture, case décochée, convolveur absent ou noyau vide : rien à lisser
-    lissG[i]=null; lissD[i]=null; // abandon de l'état de fondu éventuel (le prochain fondu repartira du noyau installé)
-    if(conv)conv.buffer=buf; // affectation immédiate : comportement historique exact, le ConvolverNode et le noyau ne sont pas modifiés
-    return; // fin de l'installation directe
+/* ================= Module indépendant : moteur de convolution FIR maison (V4.6) ================= */
+const FIR_PALIERS=32; // nombre de blocs de 128 échantillons d'une transition fondue (32 × 2,67 ms ≈ 85 ms : se termine avant le pas de rotation de 100 ms)
+const CODE_NOYAU_FIR=`"use strict"; // mode strict du processeur, même exigence que le reste du fichier
+const _cvtW=new DataView(new ArrayBuffer(4)); // tampon de conversion IEEE-754 propre au processeur (portée isolée du worklet)
+function f32tof16(x){ // convertit un float32 en demi-précision (bits uint16, arrondi au plus proche pair) — copie exacte de la fonction de la page pour la portée isolée du worklet
+  _cvtW.setFloat32(0,x); // écrit la valeur dans le tampon
+  const b=_cvtW.getUint32(0); // relit ses 32 bits
+  const sign=(b>>>16)&0x8000; // bit de signe, déplacé en position half
+  const e32=((b>>>23)&0xff), man32=b&0x7fffff; // exposant et mantisse float32
+  if(e32===0xff) return sign|0x7c00|(man32?0x200:0); // NaN ou infini : exposant half saturé (NaN conserve une mantisse non nulle)
+  let e=e32-127+15; // exposant re-centré : biais 127 (float32) vers biais 15 (float16)
+  if(e>=31) return sign|0x7c00; // débordement de plage : infini en half
+  if(e<=0){ // exposant half nul ou négatif : zone dénormalisée
+    if(e<-10) return sign; // sous le plus petit half dénormalisé : arrondi à zéro signé
+    const m=man32|0x800000; // mantisse avec bit caché rétabli
+    const shift=14-e; // décalage vers la position dénormalisée half
+    let half=m>>shift; // partie entière du résultat
+    const rem=m&((1<<shift)-1); // bits perdus par le décalage
+    const mid=1<<(shift-1); // poids du bit à mi-chemin (arrondi)
+    if(rem>mid || (rem===mid && (half&1))) half++; // arrondi au plus proche, ties to even
+    return sign|half; // valeur half dénormalisée
   }
-  const precG=lissG[i]||Float32Array.from(conv.buffer.getChannelData(0)); // point de départ gauche : dernier état du fondu interrompu, ou copie du noyau installé
-  const precD=lissD[i]||Float32Array.from(conv.buffer.getChannelData(1)); // point de départ droit : même règle (continuité parfaite en cas de cible successive)
-  const cibleG=buf.getChannelData(0), cibleD=buf.getChannelData(1); // canaux du noyau cible (celui qui jouera à terme, identique au mode direct)
-  const L=Math.max(precG.length, cibleG.length); // longueur de fusion : le canal le plus court des deux noyaux est implicitement paddé de zéros
-  for(let k=1;k<=LISS_PALIERS;k++){ // programmation des LISS_PALIERS paliers de la rampe de fondu
-    setTimeout(()=>{ // à k × LISS_PAS_MS millisecondes :
-      if(gen!==lissGen[i]||!nodes[i]||!nodes[i].conv)return; // génération dépassée ou graphe arrêté entre-temps : ce palier est annulé sans rien écrire
-      const a=0.5*(1-Math.cos(Math.PI*k/LISS_PALIERS)); // progression du fondu en demi-cosinus (pente nulle aux extrémités : aucun à-coup de vitesse)
-      const m=ctx.createBuffer(2, L, ctx.sampleRate); // noyau intermédiaire de la longueur de fusion
-      const fG=new Float32Array(L), fD=new Float32Array(L); // canaux fondus du palier courant
-      for(let n=0;n<L;n++){ fG[n]=(1-a)*(n<precG.length?precG[n]:0)+a*(n<cibleG.length?cibleG[n]:0); fD[n]=(1-a)*(n<precD.length?precD[n]:0)+a*(n<cibleD.length?cibleD[n]:0); } // fusion échantillon par échantillon : h = (1−α)·précédent + α·cible (le plus court paddé de zéros)
-      m.copyToChannel(fG,0); m.copyToChannel(fD,1); // écriture des deux canaux du noyau intermédiaire
-      lissG[i]=fG; lissD[i]=fD; // mémorisation du dernier état écrit : point de départ si une nouvelle cible arrive avant la fin du fondu
-      nodes[i].conv.buffer=m; // installation du palier : le saut de coefficients entre deux paliers vaut 1/8 du saut total (≈ −18 dB sur le clic)
-      if(k===LISS_PALIERS){ // dernier palier de la rampe :
-        lissG[i]=null; lissD[i]=null; // fin de transition : plus d'état de fondu mémorisé
-        nodes[i].conv.buffer=buf; // le noyau cible EXACT remplace la fusion : état final identique au mode direct, exports WAV/CSV inchangés
-      }
-    }, k*LISS_PAS_MS); // cadence des paliers : la transition complète (96 ms) se termine avant le pas de rotation suivant (100 ms)
+  let half=(e<<10)|(man32>>13); // construction normale : 5 bits d'exposant + 10 bits de mantisse
+  const rem=man32&0x1fff; // 13 bits de mantisse perdus par la troncature
+  if(rem>0x1000 || (rem===0x1000 && (half&1))) half++; // arrondi au plus proche pair sur la mantisse
+  if((half&0x7c00)===0x7c00) half=(half&0x8000)|0x7c00; // si l'arrondi a fait déborder l'exposant : saturer en infini
+  return sign|half; // bits float16 résultat
+}
+function f16tof32(h){ // reconvertit des bits float16 en valeur numérique float32 — copie exacte de la fonction de la page
+  const s=(h&0x8000)?-1:1; // signe
+  const e=(h>>10)&0x1f, m=h&0x3ff; // exposant et mantisse half
+  if(e===0) return s*m*Math.pow(2,-24); // dénormalisé half : mantisse × 2^-24
+  if(e===31) return m?NaN:s*Infinity; // exposant saturé : NaN ou ±infini
+  return s*(1+m/1024)*Math.pow(2,e-15); // valeur normale : (1+m/1024) × 2^(e-15)
+}
+function quant16w(v){ return f16tof32(f32tof16(v)); } // quantification aller-retour float16 : la valeur telle qu'elle serait stockée dans le banc de coefficients de la cible matérielle
+class NoyauFIR extends AudioWorkletProcessor{ // processeur de convolution FIR directe : miroir exact du moteur DSP/FPGA (banc actif, banc cible, fondu par blocs de 128 échantillons)
+  constructor(){ // construction d'une instance : une par source sonore
+    super(); // initialisation de la classe de base
+    this.N=0; // longueur courante des coefficients
+    this.actG=null; this.actD=null; // banc ACTIF : coefficients réellement convolués (oreille gauche et oreille droite)
+    this.cibG=null; this.cibD=null; // banc CIBLE : derniers coefficients reçus, chargés un par un sans jamais interrompre le rendu
+    this.q16=false; // quantification float16 des coefficients fondus (grille de mots de la banc mémoire cible)
+    this.restant=0; // blocs restants de la transition en cours (0 : aucune transition)
+    this.hist=null; // historique d'entrée mono commun aux deux oreilles (forme directe du FIR, jamais réinitialisé)
+    this.port.onmessage=e=>this.recevoir(e.data); // messages du thread principal : nouvelles cibles et arrêt
+  }
+  recevoir(m){ // applique un message du thread principal
+    if(m.arret){ this.N=0; this.actG=null; this.actD=null; this.cibG=null; this.cibD=null; this.hist=null; this.restant=0; return; } // arrêt : libération des deux bancs et de l'historique
+    this.N=m.N; // longueur des coefficients reçus
+    this.cibG=m.cibG; this.cibD=m.cibD; // bancs cibles : les tableaux transférés appartiennent désormais au processeur (chargement coefficient par coefficient)
+    this.q16=m.q16; // grille de mots demandée pour les coefficients fondus
+    if(!this.actG||this.actG.length!==this.N){ this.actG=Float32Array.from(this.cibG); this.actD=Float32Array.from(this.cibD); this.hist=new Float32Array(this.N+128); this.restant=0; return; } // premier noyau ou changement de longueur : installation directe (un état de longueur différente ne peut pas être fondu)
+    if(m.direct||!m.fondu){ this.actG.set(this.cibG); this.actD.set(this.cibD); this.restant=0; return; } // mode direct : bascule complète au prochain bloc (comportement historique, case de fondu décochée)
+    this.restant=m.paliers; // fondu demandé : la convergence part de l'état COURANT du banc actif (reprise exacte depuis le milieu d'une transition)
+  }
+  process(inputs, outputs){ // rend un bloc de 128 échantillons : un pas de fondu éventuel puis la convolution directe
+    const e=inputs[0]&&inputs[0][0], sG=outputs[0][0], sD=outputs[0][1]; // entrée mono et sorties des deux oreilles
+    if(!this.N||!e){ sG.fill(0); sD.fill(0); return true; } // noyau vide ou entrée absente : silence (le processeur reste vivant)
+    const N=this.N, H=this.hist; // raccourcis locaux de boucle
+    H.set(e, N); // le bloc d'entrée est ajouté au bout de l'historique
+    if(this.restant>1){ // transition en cours : le banc actif avance d'un pas vers la cible
+      const a=1/this.restant; // pas de convergence de ce bloc : le dernier pas (restant=1) écrira exactement la cible
+      for(let k=0;k<N;k++){ const v=this.actG[k]+(this.cibG[k]-this.actG[k])*a; this.actG[k]=this.q16?quant16w(v):v; } // oreille gauche : fusion puis écriture sur la grille de mots du banc actif
+      for(let k=0;k<N;k++){ const v=this.actD[k]+(this.cibD[k]-this.actD[k])*a; this.actD[k]=this.q16?quant16w(v):v; } // oreille droite : même loi de convergence
+      this.restant--; // un bloc de moins avant la fin de la transition
+    } else if(this.restant===1){ this.actG.set(this.cibG); this.actD.set(this.cibD); this.restant=0; } // dernier pas : le banc actif devient EXACTEMENT la cible (état final identique au mode direct)
+    sG.fill(0); sD.fill(0); // les sorties servent d'accumulateurs de la dissémination des taps
+    for(let k=0;k<N;k++){ // boucle externe sur les taps : chaque coefficient est chargé une fois pour les 128 échantillons du bloc
+      const hG=this.actG[k], hD=this.actD[k], b=N-k; // coefficients courants et base de lecture (y[n] reçoit h[k] multiplié par x[n−k])
+      for(let n=0;n<128;n++){ sG[n]+=hG*H[b+n]; sD[n]+=hD*H[b+n]; } // forme directe : le même historique sert aux deux oreilles, aucun état n'est réinitialisé
+    }
+    H.copyWithin(0,128); // l'historique glisse d'un bloc : la queue reste pour le bloc suivant (continuité inter-blocs garantie)
+    return true; // le processeur reste actif
   }
 }
-function applyHRIR(){ // remplace à chaud les noyaux de convolution de toutes les sources
+registerProcessor("noyau-fir", NoyauFIR); // enregistrement du processeur sous le nom utilisé par le thread principal
+`; // fin de la source du processeur : aucun fichier externe, le HTML reste unique
+let firOK=false; // vrai si le moteur maison est chargé (AudioWorklet), faux si le repli ConvolverNode est actif
+let moteurFIR=null; // promesse d'initialisation du moteur maison (null : pas encore tentée), résolue en vrai si chargé, faux si repli
+function initierMoteurFIR(){ // tente une seule fois par session de charger le processeur dans le contexte audio
+  if(!moteurFIR){ // pas encore tenté
+    moteurFIR=(async()=>{ // une seule promesse partagée par tous les appels
+      try{ const u=URL.createObjectURL(new Blob([CODE_NOYAU_FIR],{type:"application/javascript"})); await ctx.audioWorklet.addModule(u); URL.revokeObjectURL(u); return true; } // module chargé depuis une URL d'objet blob : aucun fichier externe au dépôt
+      catch(err){ return false; } // AudioWorklet indisponible (contexte non sécurisé ou vieux navigateur) : repli documenté dans les Notes
+    })(); // fin de la fabrique de la promesse partagée
+  }
+  return moteurFIR; // la promesse (partagée) est renvoyée à l'appelant
+}
+function installerNoyau(i, hr){ // point d'entrée unique de l'installation des coefficients d'une source : moteur maison (banc cible + fondu par blocs) ou ConvolverNode de repli (bascule directe)
+  const n=nodes[i]; // nœuds de la source i
+  if(!n) return; // source sans graphe : rien à installer
+  if(n.fir){ // moteur maison actif pour cette source
+    const m={N:hr.N, cibG:hr.Lf, cibD:hr.Rf, q16:use16(), fondu:playing&&$("liss"+i).checked, paliers:FIR_PALIERS, direct:!playing}; // message complet : banc cible, grille de mots, fondu demandé et nombre de blocs
+    n.fir.port.postMessage(m, [m.cibG.buffer, m.cibD.buffer]); // transfert sans copie des deux bancs : les coefficients sont chargés un par un dans le banc cible, le rendu en cours n'est jamais interrompu
+    return; // le processeur appliquera le fondu bloc par bloc, sans aucune autre intervention du thread principal
+  }
+  n.conv.buffer=hr.buf; // repli ConvolverNode : affectation directe historique (un seul échange, pas de fondu possible)
+}
+function applyHRIR(){ // remplace à chaud les coefficients de convolution de toutes les sources
   if(!sofa)return; // rien à faire sans SOFA
   for(let i=0;i<3;i++){ // pour chaque source
-    if(nodes[i]&&nodes[i].conv&&sources[i].loaded){ // seulement si son nœud de convolution existe
-      const {buf}=hrirBuffer(+$("az"+i).value, +$("el"+i).value, ctx.sampleRate); // buffer du HRIR de la source i
-      installerNoyau(i, buf); // installation via le module de lissage V4.5 : fondu par paliers si la case est cochée, affectation directe sinon (aucune autre traitement modifié)
+    if(nodes[i]&&(nodes[i].conv||nodes[i].fir)&&sources[i].loaded){ // seulement si son moteur (maison ou de repli) existe
+      const hr=hrirBuffer(+$("az"+i).value, +$("el"+i).value, ctx.sampleRate); // coefficients de la source i (tampon de repli + bancs bruts)
+      installerNoyau(i, hr); // installation via le moteur maison V4.6 : fondu bloc par bloc si la case est cochée, bascule directe sinon (aucun traitement amont modifié)
     }
   }
 }
@@ -881,21 +946,30 @@ function startGraph(){ // construit le graphe : chaque source → son convolveur
   specMaxVL.fill(SPEC_DBMIN); specMaxTL.fill(0); specMaxVR.fill(SPEC_DBMIN); specMaxTR.fill(0); // remise à zéro des maxima glissants des deux voies du bargraph à chaque lecture
   for(let i=0;i<3;i++){ // pour chaque source chargée
     if(!sources[i].loaded){ nodes[i]=null; continue; } // source absente : pas de nœud
-    const conv=ctx.createConvolver(); conv.normalize=false; // convolveur sans normalisation interne (on gère nous-mêmes)
     const gain=ctx.createGain(); gain.gain.value=Math.pow(10,(+$("gain"+i).value)/20); // gain utilisateur de cette source
-    conv.connect(gain).connect(master); // chaînage : convolveur → gain source → mixage maître
+    const hr=hrirBuffer(+$("az"+i).value, +$("el"+i).value, ctx.sampleRate); // HRIR initial de cette source (coefficients bruts + tampon de repli, précision du sélecteur incluse)
+    let conv=null, fir=null; // convolveur de repli OU moteur FIR maison de cette source : un seul des deux est actif
+    if(firOK){ // moteur maison chargé (V4.6) : AudioWorklet mono en entrée, sortie stéréo
+      fir=new AudioWorkletNode(ctx,"noyau-fir",{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2]}); // nœud du processeur de convolution maison
+      fir.port.postMessage({N:hr.N, cibG:hr.Lf, cibD:hr.Rf, q16:use16(), fondu:false, direct:true},[hr.Lf.buffer,hr.Rf.buffer]); // premier noyau : installation directe transférée sans copie, le moteur part de l'état exact avant le premier son rendu
+      fir.connect(gain); // chaînage : moteur FIR maison → gain source
+    } else { // repli : convolveur Web Audio historique
+      conv=ctx.createConvolver(); conv.normalize=false; // convolveur sans normalisation interne (on gère nous-mêmes)
+      conv.buffer=hr.buf; // installation du noyau initial (bascule directe, unique)
+      conv.connect(gain); // chaînage : convolveur → gain source
+    }
+    gain.connect(master); // gain source → mixage maître (chaînage commun aux deux moteurs)
     const src=ctx.createBufferSource(); src.buffer=sources[i].buf; src.loop=true; // source en boucle infinie (chaque wav reboucle sur sa propre longueur)
-    src.connect(conv); // source → convolveur de sa position
+    src.connect(fir||conv); // source → moteur FIR maison (ou convolveur de repli) de sa position
     src.start(); // démarrage de la lecture
-    const {buf}=hrirBuffer(+$("az"+i).value, +$("el"+i).value, ctx.sampleRate); // HRIR initial de cette source
-    conv.buffer=buf; // installation du noyau
-    nodes[i]={src, conv, gain}; // mémorisation des nœuds de la source i
+    nodes[i]={src, conv, fir, gain}; // mémorisation des nœuds de la source i (fir ou conv selon le moteur actif)
   }
 }
 async function basculeLecture(){ // bascule lecture/stop partagée par les deux boutons (carte 1 et module 4)
   if(!sofa || !sources.some(s=>s.loaded)) return; // il faut un SOFA et au moins un son
   if(playing){ stop(); return; } // déjà en lecture → on s'arrête
   await ctx.resume(); // reprise du contexte audio (autoplay policy)
+  firOK=await initierMoteurFIR(); // V4.6 : unique tentative de chargement du moteur FIR maison — firOK vrai = AudioWorklet, faux = repli ConvolverNode
   startGraph(); // construction du graphe multi-sources
   playing=true; majBoutonsLecture(); // état global et libellés des deux boutons
   updateStats(); // rafraîchit les informations
@@ -908,7 +982,7 @@ $("play").onclick=basculeLecture; $("play2").onclick=basculeLecture; // les deux
 function stop(){ // arrêt propre de toutes les lectures
   for(let i=0;i<3;i++){ // pour chaque source
     if(nodes[i]&&nodes[i].src){ try{nodes[i].src.stop();}catch{} } // arrête la source si elle existe
-    lissGen[i]++; lissG[i]=null; lissD[i]=null; // V4.5 : annule toute transition de lissage en cours sur cette source (les paliers programmés s'auto-neutralisent)
+    if(nodes[i]&&nodes[i].fir){ try{nodes[i].fir.port.postMessage({arret:true});}catch{} } // V4.6 : libère les bancs et l'historique du moteur maison de cette source
     nodes[i]=null; // libère la référence
   }
   playing=false; majBoutonsLecture(); // état et libellés des deux boutons lecture/stop
