@@ -78,7 +78,7 @@ Avant la convolution temps réel, les coefficients subissent une chaîne de pré
 | Étape | Opération | Effet mathématique |
 |---|---|---|
 | 1 | **Acquisition du .sofa** | lecture NetCDF-3 (AES69) + interpolation 3 points : $h = \sum w_i h_i$ |
-| 2 | **Prétraitement proximité** | $h \leftarrow h * s_{L/R}$ (filtres de proximité des graves intégrés par convolution, noyau allongé de $L_{prox}-1$) |
+| 2 | **[Prétraitement proximité](#modele_parametrique_de_proximite)** | $h \leftarrow h * s_{L/R}$ (filtres de proximité des graves intégrés par convolution, noyau allongé de $L_{prox}-1$) |
 | 3 | **Rééchantillonnage** (si besoin) | sinc fenêtré (Blackman, 65 taps) ou linéaire, vers la fréquence cible |
 | 4 | **Troncature temporelle** | nombre d'échantillons par position $p$ fixé par l'utilisateur (module Rendu) : fenêtre plate puis fondu de sortie en demi-cosinus sur $F = \min(16,\ N/4)$ échantillons ; aucun fenêtrage si $p$ atteint ou dépasse la longueur disponible |
 | 5 | **Normalisation d'énergie** | $h \leftarrow h / \sqrt{\sum (h_L^2 + h_R^2)}$, calculée sur la **longueur finale** (après troncature) : énergie unitaire quel que soit $p$, ILD préservé, amplitude constante |
