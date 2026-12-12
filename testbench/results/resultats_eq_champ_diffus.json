@@ -1,0 +1,70 @@
+{
+  "test": "Égalisation en champ diffus (étape 2a, V4.4)",
+  "passes": 10,
+  "echecs": 0,
+  "mesures": {
+    "binsControles": 993
+  },
+  "cas": [
+    {
+      "nom": "taille de FFT mémorisée eqM (N=64 → 2048) — earSwap=false",
+      "attendu": 2048,
+      "obtenu": 2048,
+      "ok": true
+    },
+    {
+      "nom": "invariant eqL·D = 1 et eqR·D = 1 bin à bin — earSwap=false",
+      "attendu": 0,
+      "obtenu": 1.1102230246251565e-16,
+      "ok": true
+    },
+    {
+      "nom": "garde-fou : égalisation unitaire sur les bins vides — earSwap=false",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "taille de FFT mémorisée eqM (N=64 → 2048) — earSwap=true",
+      "attendu": 2048,
+      "obtenu": 2048,
+      "ok": true
+    },
+    {
+      "nom": "invariant eqL·D = 1 et eqR·D = 1 bin à bin — earSwap=true",
+      "attendu": 0,
+      "obtenu": 1.1102230246251565e-16,
+      "ok": true
+    },
+    {
+      "nom": "garde-fou : égalisation unitaire sur les bins vides — earSwap=true",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "nombre de bins non vides contrôlés (mesure, identique aux deux campagnes)",
+      "attendu": 993,
+      "obtenu": 993,
+      "ok": true
+    },
+    {
+      "nom": "shelf de test : énergie 2 conservée (la normalisation étape 5 absorbe le boost)",
+      "attendu": 2,
+      "obtenu": 1.9999999999999976,
+      "ok": true
+    },
+    {
+      "nom": "shelf de test : ITD à 300 Hz inchangé (module seul, artefact de pré-écho < 0,05 ms)",
+      "attendu": -0.7029475016612834,
+      "obtenu": -0.6682167680012825,
+      "ok": true
+    },
+    {
+      "nom": "shelf de test : énergie du grave multipliée par 4 (6 dB, tolérance large pour l'échelon brutal)",
+      "attendu": 4,
+      "obtenu": 3.669789219127284,
+      "ok": true
+    }
+  ]
+}
