@@ -1,6 +1,6 @@
 # Convolution binaurale — principe, traitement mathématique et implémentations
 
-**SOFA_Emulator v4.0** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v4.1** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
 Ce document détaille la convolution binaurale telle qu'utilisée par l'émulateur : principe physique et mathématique, synoptique général du traitement, implémentation en **JavaScript/Web Audio** (celle du fichier `SOFA_Emulator.html`), et volet **DSP/FPGA** pour une éventuelle réalisation matérielle.
 
@@ -48,16 +48,20 @@ $$h^{\text{prétraité}}_{L/R} = h_{L/R} * s_{L/R}, \qquad y_{L/R} = g \cdot (x 
 flowchart LR
     X["Son sec mono<br/>x(n)"] --> P["Position (az, el)<br/>+ distance"]
     P --> S["Base SOFA<br/>M positions mesurées"]
-    S --> I["Sélection + interpolation<br/>3 points les plus proches"]
-    I --> C["Prétraitement proximité<br/>filtres de proximité + gain 1/r"]
-    C --> T["Troncature + fondu<br/>(étape 4, paramètre utilisateur)"]
-    T --> CL["Convolution gauche<br/>yL = x * hL"]
-    T --> CR["Convolution droite<br/>yR = x * hR"]
+    S --> I["① Acquisition<br/>sélection + interpolation<br/>3 points les plus proches"]
+    I --> C["② Prétraitement proximité<br/>filtres de graves à phase nulle<br/>(distance %, coefficient d'ombre K)"]
+    C --> R["③ Rééchantillonnage<br/>(si fs différente)"]
+    R --> T["④ Troncature + fondu<br/>(paramètre utilisateur)"]
+    T --> N["⑤ Normalisation<br/>énergie unitaire"]
+    N --> G6["⑥ Gain 1/r<br/>(neutralisable)"]
+    G6 --> Q["⑦ Quantification<br/>float16 / float32"]
+    Q --> CL["Convolution gauche<br/>yL = x * hL"]
+    Q --> CR["Convolution droite<br/>yR = x * hR"]
     X --> CL
     X --> CR
-    CL --> G["Gain source<br/>+ normalisation"]
-    CR --> G
-    G --> M["Mixage maître<br/>(3 sources A/B/C)"]
+    CL --> GS["Gain source"]
+    CR --> GS
+    GS --> M["Mixage maître<br/>(3 sources A/B/C)"]
     M --> O["Sortie stéréo casque<br/>(yL, yR)"]
 ```
 
@@ -78,7 +82,7 @@ Avant la convolution temps réel, les coefficients subissent une chaîne de pré
 | Étape | Opération | Effet mathématique |
 |---|---|---|
 | 1 | **Acquisition du .sofa** | lecture NetCDF-3 (AES69) + interpolation 3 points : $h = \sum w_i h_i$ |
-| 2 | **[Prétraitement proximité](modele_parametrique_de_proximite.md)** | $h \leftarrow h * s_{L/R}$ (filtres de proximité des graves intégrés par convolution, noyau allongé de $L_{prox}-1$ ; pilotés par le curseur de distance, interface : étape 2 du module Rendu) |
+| 2 | **[Prétraitement proximité](modele_parametrique_de_proximite.md)** | module des filtres de proximité des graves appliqué **à phase nulle** par FFT (V4.0), noyau allongé de $L_{prox}-1$ ; pilotés par le curseur de distance et le coefficient d'ombre $K$ (V4.1, défaut 1,5), interface : étape 2 du module Rendu |
 | 3 | **Rééchantillonnage** (si besoin) | sinc fenêtré (Blackman, 65 taps) ou linéaire, vers la fréquence cible |
 | 4 | **Troncature temporelle** | nombre d'échantillons par position $p$ fixé par l'utilisateur (module Rendu) : fenêtre plate puis fondu de sortie en demi-cosinus sur $F = \min(16,\ N/4)$ échantillons ; aucun fenêtrage si $p$ atteint ou dépasse la longueur disponible |
 | 5 | **Normalisation d'énergie** | $h \leftarrow h / \sqrt{\sum (h_L^2 + h_R^2)}$, calculée sur la **longueur finale** (après troncature) : énergie unitaire quel que soit $p$, ILD préservé, amplitude constante |
@@ -172,6 +176,13 @@ Le Web Audio travaille en **float32** : l'émulateur écrit les coefficients en 
 
 Pour un produit embarqué (casque actif, barre spatiale, FPGA audio), la même chaîne se réalise soit en **logiciel DSP**, soit en **matériel FPGA**. Le budget de calcul est identique au §2.2 (≈ 221 MMAC/s pour 3 sources), très confortable pour les composants modernes.
 
+**Exemple de dimensionnement — 32 kHz, 192 coefficients, float16.** Configuration type d'un produit embarqué : $f_s = 32$ kHz, troncature à $p = 192$ coefficients par canal (noyau de 6 ms), coefficients float16 (étape 7). Déroulé pour un HRIR SOFA de 256 échantillons à 44,1 kHz : étape 2 → 767 échantillons (queue du filtre de proximité), étape 3 → 557 à 32 kHz (sinc fenêtré), étape 4 → 192 (fondu de sortie $F = 16$), étapes 5-6-7 → normalisation, gain $1/r$, float16. Budget :
+
+- **charge** : $192 \times 32\,000 = 6{,}1$ MMAC/s par canal → $12{,}3$ MMAC/s par source stéréo → **36,9 MMAC/s pour les 3 sources** (six fois moins que la configuration pleine du §2.2) ;
+- **stockage** : $192 \times 2 \times 3 = 1\,152$ coefficients × 2 octets (float16) = **2 304 octets, soit exactement un bloc BRAM de 18 kb** pour l'ensemble des noyaux ;
+- **précision** : float16 = 5 bits d'exposant + 10 de mantisse, précision relative $2^{-11} \approx 4{,}9\cdot10^{-4}$ (pire cas −66 dB) ; équivalent fixe : Q1.15 avec accumulation 48 bits ;
+- **temps** : période d'échantillon 31,25 µs ; 1 152 MAC par période pour tout le mixage → une seule tranche DSP à 50 MHz (1 152 cycles = 23 µs) couvre la charge ; bloc d'interruption de 64 échantillons = 2 ms de latence tampon.
+
 ### 4.1 DSP logiciel (SHARC, TI C6000, Cortex-M7/A avec CMSIS-DSP)
 
 Architecture type par blocs (traitement par interruption audio de 64–128 échantillons) :
@@ -189,7 +200,7 @@ I2S / TDM ──► DMA ──► tampon circulaire x[n]
                     mixage + sortie I2S
 ```
 
-- **FIR direct** pour de courts noyaux : filtres FIR de CMSIS-DSP (`arm_fir_f32`), SIMD 32 bits, un canal par instance ; le noyau stéréo 767 taps × 6 canaux ≈ 221 MMAC/s reste faible pour un Cortex-M7 à 600 MHz avec MAC SIMD double ;
+- **FIR direct** pour de courts noyaux : filtres FIR de CMSIS-DSP (`arm_fir_f32`), SIMD 32 bits, un canal par instance ; le noyau stéréo 767 taps × 6 canaux ≈ 221 MMAC/s reste faible pour un Cortex-M7 à 600 MHz avec MAC SIMD double ; en configuration 32 kHz / 192 coefs (§4), les 36,9 MMAC/s des 6 canaux occupent ~6 % d'un cœur à 600 MHz (1 MAC/cycle) ;
 - **convolution partitionnée** pour économiser l'énergie : FFT réelle (`arm_rfft_fast_f32`) de taille 1024–2048, overlap-add uniforme ([Wefers, 2015](https://doi.org/10.20381/ruor-7651)) ; latence ajoutée = 1 bloc (ex. 512/48 000 = 10,7 ms) ;
 - **changement de noyau sans clic** : **double tampon (ping-pong)** du noyau : le nouveau noyau est écrit dans la banque inactive puis basculé atomiquement au prochain bloc — équivalent matériel du crossfade recommandé pour le `ConvolverNode` ;
 - **arithmétique** : float32 (SHARC natif), ou virgule fixe Q31 avec accumulateur 64/80 bits (Blackfin, Cortex-M4) ; la quantification float16 de l'émulateur trouve son équivalent fixe dans le choix Q1.15/Q1.31 et l'arrondi au plus proche pair.
@@ -210,9 +221,9 @@ x(n) ─►[z⁻¹]─►[z⁻¹]─► ... ─►[z⁻¹]──   (ligne à ret
         +───────+──── ... ──────+      (arbre additif) ──► y(n)
 ```
 
-- charge d'horloge : à 48 kHz, un noyau de 767 taps réclame 767 × 48 000 ≈ **37 MMAC/s par canal**, soit ~74 MMAC/s stéréo : **une seule tranche DSP (ex. DSP48E2, 1 MAC/cycle à 400 MHz) suffit par canal**, les 6 canaux tenant dans 6 tranches, ou une tranche time-multiplexée à 450 MHz ;
+- charge d'horloge : à 48 kHz, un noyau de 767 taps réclame 767 × 48 000 ≈ **37 MMAC/s par canal**, soit ~74 MMAC/s stéréo : **une seule tranche DSP (ex. DSP48E2, 1 MAC/cycle à 400 MHz) suffit par canal**, les 6 canaux tenant dans 6 tranches, ou une tranche time-multiplexée à 450 MHz ; en configuration 32 kHz / 192 coefs, une seule tranche à 50 MHz suffit pour les 6 canaux (1 152 cycles = 23 µs < 31,25 µs de période) ;
 - latence : quelques cycles (pipeline), aucun bloc : **convolution transparente** (zéro latence algorithmique) ;
-- ressources type pour 3 sources stéréo : ~6 tranches DSP, quelques BRAM pour les noyaux (767 × 2 × 16 bits ≈ 3 ko/source), LUT modestes ;
+- ressources type pour 3 sources stéréo : ~6 tranches DSP, quelques BRAM pour les noyaux (767 × 2 × 16 bits ≈ 3 ko/source ; 192 × 2 × 16 bits = 768 octets/source en configuration réduite), LUT modestes ;
 
 **b) Convolution partitionnée par FFT (surface minimale)**
 
