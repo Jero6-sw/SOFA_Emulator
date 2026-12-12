@@ -2,7 +2,7 @@
 /* Campagne de structure du fichier PUBLIÉ ../SOFA_Emulator.html (garde-fous de publication). */
 /* Vérifie : syntaxe compilable du script, 7 blocs d'étape, absence d'identifiants dupliqués, */
 /* présence des cases et curseurs attendus (dont le bouton « Position aléatoire » V4.8 et son grisage pendant */ /* la rotation), ordre case de rotation → case de fondu dans les blocs source, */
-/* un commentaire français sur CHAQUE ligne de script (tolérances documentées), et le numéro de version. */
+/* un commentaire français sur CHAQUE ligne de script (tolérances documentées), le numéro de version, */ /* le bloc Compatibilités sous les Notes et l'indicateur de moteur du module 4 (V4.9). */
 
 const E=(typeof require==="function"&&typeof module!=="undefined")?require("./extraire_script.js"):globalThis.__EXTRAIRE__; // chargement de la bibliothèque d'extraction (Node ou bac à sable)
 const fs=(typeof require==="function")?require("fs"):null; // module standard, accès au fichier publié
@@ -32,6 +32,11 @@ function run(){ // exécute tous les cas de test et renvoie le rapport
   verif("présence des cases, curseurs et boutons attendus (égalisation 2a, fondu V4.6, rotation, aléatoire V4.8, 7 étapes)", true, absents.length===0); // strictement tous les contrôles doivent exister dans le fichier publié
   verif("bouton « Position aléatoire » (V4.8) désactivé au chargement dans le gabarit des blocs source", true, /id="alea\$\{i\}" disabled/.test(html)); // le bouton part grisé, comme les curseurs, tant que la source n'est pas chargée
   verif("bouton « Position aléatoire » grisé pendant la rotation automatique (logique de refreshButtons)", true, html.includes("$(\"alea\"+i).disabled=off || $(\"rot\"+i).checked")); // V4.8 : la rotation garde la main sur l'azimut, le tirage aléatoire est figé
+  // ---- 4bis. V4.9 : bloc Compatibilités sous les Notes, indicateur de moteur dans le module 4 ----
+  const iNotes=html.indexOf("<h2>Notes</h2>"); // position du bloc Notes
+  const iComp=html.indexOf("<h2>Compatibilités</h2>"); // position du bloc Compatibilités (V4.9)
+  verif("bloc Compatibilités présent APRÈS les Notes", true, iNotes>=0 && iComp>iNotes); // V4.9 : la carte Compatibilités suit la carte Notes
+  verif("indicateur du moteur de rendu (FIR maison / ConvolverNode) présent dans le module 4", true, html.includes("id=\"moteurInfo\"") && html.includes("majMoteur")); // V4.9 : la ligne d'état du module 4 et sa fonction de mise à jour doivent exister
   // ---- 4. ordre des cases dans les blocs source : rotation puis fondu dessous ----
   const iRot=html.indexOf("id=\"rot${i}\""); // position de la case de rotation automatique dans le gabarit
   const iLiss=html.indexOf("id=\"liss${i}\""); // position de la case de fondu dans le même gabarit
@@ -48,9 +53,9 @@ function run(){ // exécute tous les cas de test et renvoie le rapport
   verif("nombre de lignes de script sans commentaire (tolérances documentées)", 0, sansCommentaire, 0); // contrainte permanente : un commentaire français par ligne de code
   // ---- 6. numéro de version affiché ----
   const version=(js.match(/const VERSION="([^"]*)"/)||[])[1]; // constante de version du script
-  verif("constante VERSION du script", "4.8", version); // la version publiée et le banc doivent être alignés
+  verif("constante VERSION du script", "4.9", version); // la version publiée et le banc doivent être alignés
   const passes=cas.filter(c=>c.ok).length; // nombre de vérifications réussies
-  return { test:"Structure du fichier publié (V4.8)", passes, echecs:cas.length-passes, mesures:{lignesScript:lignes.length, ids:ids.length, erreurSyntaxe}, cas }; // rapport complet avec mesures
+  return { test:"Structure du fichier publié (V4.9)", passes, echecs:cas.length-passes, mesures:{lignesScript:lignes.length, ids:ids.length, erreurSyntaxe}, cas }; // rapport complet avec mesures
 }
 
 if (typeof module!=="undefined" && module.exports) module.exports={run}; // export Node.js
