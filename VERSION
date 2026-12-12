@@ -1,2 +1,2 @@
-4.0
-version 4.0 : filtres de proximité à phase nulle (module du shelf appliqué par FFT) — l'ITD ne varie plus avec la distance — 12/12/2026
+4.1
+version 4.1 : coefficient d'ombre K réglable à l'étape 2 (0 à 3, défaut 1,5) — titre de page V4 — 12/12/2026
