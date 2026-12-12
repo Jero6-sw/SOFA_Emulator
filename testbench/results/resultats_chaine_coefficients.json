@@ -1,0 +1,79 @@
+{
+  "test": "Non-régression chaîne des 7 étapes (V4.3 → V4.5)",
+  "passes": 12,
+  "echecs": 0,
+  "cas": [
+    {
+      "nom": "énergie du noyau à 100 % de la distance de mesure",
+      "attendu": 2,
+      "obtenu": 2,
+      "ok": true
+    },
+    {
+      "nom": "énergie du noyau à 50 % de la distance de mesure",
+      "attendu": 8,
+      "obtenu": 8.000000000000018,
+      "ok": true
+    },
+    {
+      "nom": "énergie du noyau à 25 % de la distance de mesure",
+      "attendu": 32,
+      "obtenu": 31.999999999999996,
+      "ok": true
+    },
+    {
+      "nom": "énergie du noyau à 1 % de la distance de mesure",
+      "attendu": 63.2,
+      "obtenu": 63.24555320336763,
+      "ok": true
+    },
+    {
+      "nom": "énergie à 100 % avec gain 1/r neutralisé",
+      "attendu": 2,
+      "obtenu": 2,
+      "ok": true
+    },
+    {
+      "nom": "longueur du noyau tronqué à 128 échantillons",
+      "attendu": 128,
+      "obtenu": 128,
+      "ok": true
+    },
+    {
+      "nom": "énergie du noyau tronqué (constante quel que soit le paramètre)",
+      "attendu": 2,
+      "obtenu": 2,
+      "ok": true
+    },
+    {
+      "nom": "longueur à 44,1 kHz : N + L_PROX − 1 = 767",
+      "attendu": 767,
+      "obtenu": 767,
+      "ok": true
+    },
+    {
+      "nom": "longueur à 32 kHz : 767 × 32/44,1 arrondi = 557",
+      "attendu": 557,
+      "obtenu": 557,
+      "ok": true
+    },
+    {
+      "nom": "point neutre : gain 1/r nul à 100 % (écart max bit à bit)",
+      "attendu": 0,
+      "obtenu": 0,
+      "ok": true
+    },
+    {
+      "nom": "égalisation de module unitaire = égalisation décochée (écart max)",
+      "attendu": 0,
+      "obtenu": 0,
+      "ok": true
+    },
+    {
+      "nom": "énergie du noyau quantifié float16",
+      "attendu": 2,
+      "obtenu": 2,
+      "ok": true
+    }
+  ]
+}
