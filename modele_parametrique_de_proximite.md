@@ -1,8 +1,8 @@
 # Modèle paramétrique de proximité — considérations physiques et mathématiques
 
-**SOFA_Emulator v3.9** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v4.0** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
-Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V3.9) : curseur « Distance de rendu » (pourcentage) de l'étape 2 du module Rendu, actif en lecture, en export WAV et en export CSV ; le gain 1/r de l'étape 6 est neutralisable séparément par sa case à cocher.
+Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V4.0) : curseur « Distance de rendu » (pourcentage) de l'étape 2 du module Rendu, actif en lecture, en export WAV et en export CSV ; le gain 1/r de l'étape 6 est neutralisable séparément par sa case à cocher.
 
 ---
 
@@ -112,17 +112,21 @@ a_1 &= -2\left[(A-1) + (A+1)c_w\right] & a_2 &= (A+1) + (A-1)c_w - \alpha
 | Rayon des pôles | ≤ 0,993 → stable pour tout gain de la plage |
 | Transition | transition douce, effet nul au-dessus de ~1 kHz |
 
-### 5.2 Réponse impulsionnelle et troncature
+### 5.2 Application à phase nulle (V4.0)
 
-La RI du biquad est obtenue par **équation aux différences directe (forme 1)** : on injecte une impulsion unité et on relève $L_{PROX} = 512$ échantillons (~10,7 ms à 48 kHz). La troncature est naturelle : la décroissance du grave est résolue bien avant (le résidu à $R_0$, mesuré, est de $2{,}5\cdot10^{-3}$ sur des HRIR d'amplitude 1).
+Le biquad n'est **pas** appliqué par sa réponse impulsionnelle. Jusqu'à la V3.9, la RI minimum-phase du biquad était convoluée aux canaux : or un filtre d'amplitude minimum-phase entraîne un déphasage autour de sa fréquence de transition, et appliqué différemment à chaque oreille, il altérait l'ITD apparent dans le grave — à 90° et 25 % de distance, l'ITD mesuré à 300 Hz passait de −0,70 ms à −0,34 ms, alors que la solution exacte de la sphère rigide prédit un ITD de phase quasi constant avec la distance (≈ 3a/c ≈ 0,77 ms à 90°).
+
+Depuis la V4.0, seule la **réponse en amplitude** $|H(f)|$ du biquad est appliquée, **à phase nulle** : le canal paddé de zéros (taille $M$, puissance de 2 ≥ $N + 2L_{PROX}$) est transformé par FFT, chaque bin est multiplié par le module $|H|$ — spectre réel et pair, la symétrie hermitienne du canal est préservée et le résultat est réel — puis la FFT inverse restitue le canal corrigé, fenêtré aux mêmes $N' = N + L_{PROX} - 1$ échantillons que la convolution historique (l'enroulement circulaire reste hors de la fenêtre utile).
+
+L'ILD de proximité est strictement identique (même module, gain à DC exact) ; l'ITD ne varie pratiquement plus avec la distance (artefact résiduel < 0,08 ms à 25 %, dû à la coupure du pré-écho non causal à $n=0$, limite inhérente à tout filtre à phase nulle appliqué à un signal débutant à $n=0$).
 
 ### 5.3 Prétraitement du HRIR
 
-Le canal HRIR de chaque oreille est **convolué directement** avec la RI du filtre de proximité de son oreille :
+Le canal HRIR de chaque oreille est corrigé par le **module du filtre de proximité de son oreille, à phase nulle** :
 
-$$h^{\text{prétraité}}_{L/R}(n) = \big(h_{L/R} * s_{L/R}\big)(n) \qquad \text{sortie allongée : } N' = N + L_{PROX} - 1$$
+$H^{\text{prétraité}}_{L/R}(k) = |S_{L/R}(k)| \cdot H_{L/R}(k) \qquad \text{sortie allongée : } N' = N + L_{PROX} - 1$
 
-(pour un HRIR SOFA de 256 échantillons : $N' = 767$). La convolution naïve est triviale ici ($256 \times 512$ MAC par canal) et les zéros du HRIR sont sautés. Le gain $1/r$ (linéaire $= 10^{g/20}$) est appliqué **séparément**, après normalisation (voir §6.1).
+(pour un HRIR SOFA de 256 échantillons : $N' = 767$, FFT de $M = 2048$ points ; coût : deux FFT par canal, négligeable). Le gain $1/r$ (linéaire $= 10^{g/20}$) est appliqué **séparément**, après normalisation (voir §6.1).
 
 ---
 
@@ -133,7 +137,7 @@ $$h^{\text{prétraité}}_{L/R}(n) = \big(h_{L/R} * s_{L/R}\big)(n) \qquad \text{
 Le pipeline de `traiterHRIR()` (après `getHRIR()`, étape 1 d'acquisition) est :
 
 1. `getHRIR()` : HRIR interpolé (3 points les plus proches, existant V2.x) — **étape 1, acquisition** ;
-2. **prétraitement de proximité** : les filtres sont intégrés aux canaux par convolution (`pretraiterProximite`) ;
+2. **prétraitement de proximité** : les filtres sont intégrés aux canaux à phase nulle, par FFT sur le module (`pretraiterProximite`) ;
 3. rééchantillonnage (sinc fenêtré ou linéaire) si la fréquence cible diffère de celle du SOFA ;
 4. **troncature temporelle** : nombre d'échantillons par position fixé par l'utilisateur (fondu de sortie en demi-cosinus, 0 ou plus grand que la longueur disponible = coefficients complets) ;
 5. **normalisation d'énergie** calculée sur la longueur finale (énergie unitaire sur L+R, préserve l'ILD ; l'amplitude est constante quel que soit le paramètre de troncature) ;
@@ -165,7 +169,7 @@ Le rendu hors ligne (`OfflineAudioContext`) passe par le même `hrirBuffer()` : 
 | `R0` | 1,7 m | distance de mesure de la HRTF ; **à ajuster selon le fichier utilisé** (HUTUBS ≈ 1,7 m, vérifier la documentation du jeu ; l'erreur n'affecte que le gain global, pas l'ILD) |
 | `K_OMBRE` ($K$) | 1,5 | coefficient d'ombre : bouton de calibrage perceptuel (1 = géométrie pure, 2–2,5 = données de Brungart) |
 | `FREQ_PROX` ($f_0$) | 350 Hz | fréquence de transition du filtre de proximité (correction pleine en dessous, nulle au-dessus de ~1 kHz) |
-| `L_PROX` | 512 échant. | longueur de la RI du filtre de proximité (~10,7 ms à 48 kHz) |
+| `L_PROX` | 512 échant. | longueur de la queue de correction de proximité (~10,7 ms à 48 kHz) |
 | borne | ±15 dB | plafond de sécurité de chaque correction |
 
 Plage du curseur : 1 % à 200 % (pas 1 % ; distance $r$ = pourcentage/100, soit 0,01 à 2 m). En dessous de ~9 % ($r < a$, rayon de tête), la source entre dans la sphère modélisée : toutes les corrections saturent à $\pm 15$ dB et le régime est un test de dégradation, pas un rendu physique. À $r \geq 1{,}5$ m, toutes les corrections sont < 1 dB : l'effet s'éteint naturellement, sans fondu artificiel. Le gain de distance (1/r, point 6 de la chaîne) peut être neutralisé par la case à cocher « Appliquer le gain 1/r » : les filtres de proximité restent appliqués, seule la composante 1/r est retirée (test A/B immédiat à l'écoute).
@@ -210,4 +214,4 @@ Plage du curseur : 1 % à 200 % (pas 1 % ; distance $r$ = pourcentage/100, soit 
 
 ---
 
-*SOFA_Emulator est un fichier HTML unique (lecteur SOFA NetCDF-3, convolution binaurale Web Audio, export WAV/CSV). Ce modèle est implémenté dans les fonctions `distOreilles`, `correctionsProximite`, `biquadProximite`, `riProximite`, `pretraiterCanal` et `pretraiterProximite` de `SOFA_Emulator.html`, chaque ligne commentée en français.*
+*SOFA_Emulator est un fichier HTML unique (lecteur SOFA NetCDF-3, convolution binaurale Web Audio, export WAV/CSV). Ce modèle est implémenté dans les fonctions `distOreilles`, `correctionsProximite`, `biquadProximite`, `fftTab`, `moduleProximite`, `phaseNulleCanal` et `pretraiterProximite` de `SOFA_Emulator.html`, chaque ligne commentée en français.*
