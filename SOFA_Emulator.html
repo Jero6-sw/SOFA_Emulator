@@ -170,14 +170,15 @@
         · Distance de rendu&nbsp;: modèle paramétrique de proximité (sphère rigide, gain 1/r + filtres de proximité des graves à 350 Hz appliqués à phase nulle, Duda &amp; Martens 1998) intégré aux coefficients par prétraitement — réglée en pourcentage de la distance de mesure au curseur de l'étape 2 (1&nbsp;% à 200&nbsp;%, 100&nbsp;% = distance de mesure de la HRTF&nbsp;: point neutre exact, gain 1/r nul et filtres inactifs, décocher la case de l'étape 6 n'y change rien&nbsp;; 1&nbsp;% permettant de tester la dégradation en extrême proche, toutes les corrections restant bornées à ±15&nbsp;dB) — coefficient d'ombre K réglable au second curseur de l'étape 2 (défaut 1,5 ; 1 = géométrie pure, 2–2,5 = données de Brungart) — gain 1/r neutralisable par la case à cocher de l'étape 6 — actif en lecture, export WAV et export CSV.<br>
         · Analyse spectrale temps réel (module 4)&nbsp;: bargraph stéréo du mixage en sortie (30 Hz à 16 kHz, −80 à 0 dB, canal gauche en bleu et canal droit en orange) avec maxima glissants sur 3 s, bouton lecture/stop dupliqué sous le bargraph et métriques ITD / ILD de la source sélectionnée recalculées à 300 Hz et 1 kHz (signe + : avance ou niveau supérieur à l'oreille gauche) — purement visuelles, sans effet sur le son ni sur les exports.<br>
         · Chaîne de traitement des coefficients en 7 étapes (acquisition, prétraitement 2a égalisation en champ diffus + 2b filtres de proximité, rééchantillonnage, troncature temporelle, normalisation d'énergie, gain de distance, quantification) — la normalisation est calculée sur la longueur finale vers une énergie de 2 (unitaire par oreille en moyenne), l'amplitude reste donc constante quel que soit le nombre d'échantillons et la sortie stéréo est au niveau de l'entrée mono envoyée direct sur les deux oreilles&nbsp;; identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.<br>
-        · Niveau de sortie depuis la V4.3&nbsp;: gain maître du mixage à l'unité (plus de marge de saturation) et case « Activer la spatialisation » à l'étape 1 — décochée, chaque son mono est envoyé direct sur les deux oreilles (noyau identité, l'export WAV suit, l'export CSV est désactivé)&nbsp;: référence exacte du même fichier joué par un player, pour comparer à l'écoute.
+        · Niveau de sortie depuis la V4.3&nbsp;: gain maître du mixage à l'unité (plus de marge de saturation) et case « Activer la spatialisation » à l'étape 1 — décochée, chaque son mono est envoyé direct sur les deux oreilles (noyau identité, l'export WAV suit, l'export CSV est désactivé)&nbsp;: référence exacte du même fichier joué par un player, pour comparer à l'écoute.<br>
+        · Lissage temporel des coefficients depuis la V4.5&nbsp;: case par source (sous la rotation automatique) — chaque changement de noyau pendant la lecture (rotation, curseurs, prétraitements, troncature) est appliqué par fondu en demi-cosinus de 8 paliers de 12 ms au lieu d'une bascule instantanée&nbsp;; module entièrement indépendant&nbsp;: état final identique, exports WAV/CSV et chaîne des 7 étapes inchangés, case décochée = bascule d'origine&nbsp;: voir binaural_convolution.md.
       </div>
     </div>
 
 <script>
 "use strict";
 /* ================= Version affichée en haut à gauche ================= */
-const VERSION="4.4"; // numéro de version GitHub de SOFA_Emulator (V4.4 : égalisation en champ diffus à l'étape 2a — module inverse de la moyenne énergétique des positions, case à cocher, calculée au chargement du SOFA)
+const VERSION="4.5"; // numéro de version GitHub de SOFA_Emulator (V4.5 : lissage temporel des coefficients à chaud — fondu en demi-cosinus de 8 paliers de 12 ms entre noyaux successifs, case par source, module indépendant)
 const DATE_VERSION="12/12/2026"; // date de publication de cette version
 document.getElementById("ver").innerHTML=`<b>SOFA_Emulator v${VERSION}</b> · ${DATE_VERSION} · SOFA_Emulator`; // badge fixe en haut à gauche
 
@@ -404,7 +405,8 @@ function msg(t,good){ const m=$("msg"); m.textContent=t||""; m.className="msg"+(
     html+=`<input type="range" id="el${i}" min="-90" max="90" step="1" value="0" disabled>`; // curseur d'élévation
     html+=`<label class="row">Gain <span id="gV${i}">0 dB</span></label>`; // étiquette + valeur de gain
     html+=`<input type="range" id="gain${i}" min="-24" max="12" step="1" value="0" disabled>`; // curseur de gain
-    html+=`<div class="check" style="margin-top:10px"><input type="checkbox" id="rot${i}" disabled><label for="rot${i}">Rotation automatique de cette source (+2°/100 ms)</label></div></div>`; // case de rotation indépendante propre à la source i
+    html+=`<div class="check" style="margin-top:10px"><input type="checkbox" id="rot${i}" disabled><label for="rot${i}">Rotation automatique de cette source (+2°/100 ms)</label></div>`; // case de rotation indépendante propre à la source i
+    html+=`<div class="check" style="margin-top:4px"><input type="checkbox" id="liss${i}" checked disabled><label for="liss${i}">Lissage temporel des coefficients (anti-craquements)</label></div></div>`; // case de lissage V4.5 juste sous la rotation : fondu entre noyaux successifs propre à la source i (ferme aussi le bloc source)
   }
   $("srcBlocks").innerHTML=html; // injection des 3 blocs dans la page
 }
@@ -824,12 +826,47 @@ function hrirBuffer(azDeg, elDeg, sr){ // construit l'AudioBuffer stéréo du HR
   buf.copyToChannel(Rf,1); // canal 1 = droite
   return {buf}; // AudioBuffer prêt pour le ConvolverNode (convolution inchangée)
 }
+/* ================= Module indépendant : lissage temporel des coefficients (V4.5) ================= */
+const LISS_PALIERS=8; // nombre de paliers intermédiaires d'une transition fondue (8 paliers de 12 ms ≈ 96 ms au total)
+const LISS_PAS_MS=12; // durée d'un palier en millisecondes : cadence d'écriture des noyaux intermédiaires (terme avant le pas de rotation de 100 ms)
+const lissGen=[0,0,0]; // génération de transition par source : les minuteurs d'une génération dépassée s'auto-annulent à leur réveil
+const lissG=[null,null,null], lissD=[null,null,null]; // derniers coefficients écrits pendant un fondu en cours (canal gauche/droit) : point de départ si une nouvelle cible arrive avant la fin
+function installerNoyau(i, buf){ // point d'entrée unique de l'installation d'un noyau dans le convolveur de la source i : affectation directe ou fondu par paliers (V4.5)
+  lissGen[i]++; // toute transition précédente de cette source devient obsolète (ses paliers s'annuleront seuls à leur réveil)
+  const gen=lissGen[i]; // génération de la présente installation
+  const conv=nodes[i]&&nodes[i].conv; // convolveur de la source (peut être absent si le graphe est arrêté)
+  if(!playing || !$("liss"+i).checked || !conv || !conv.buffer || !conv.buffer.length){ // hors lecture, case décochée, convolveur absent ou noyau vide : rien à lisser
+    lissG[i]=null; lissD[i]=null; // abandon de l'état de fondu éventuel (le prochain fondu repartira du noyau installé)
+    if(conv)conv.buffer=buf; // affectation immédiate : comportement historique exact, le ConvolverNode et le noyau ne sont pas modifiés
+    return; // fin de l'installation directe
+  }
+  const precG=lissG[i]||Float32Array.from(conv.buffer.getChannelData(0)); // point de départ gauche : dernier état du fondu interrompu, ou copie du noyau installé
+  const precD=lissD[i]||Float32Array.from(conv.buffer.getChannelData(1)); // point de départ droit : même règle (continuité parfaite en cas de cible successive)
+  const cibleG=buf.getChannelData(0), cibleD=buf.getChannelData(1); // canaux du noyau cible (celui qui jouera à terme, identique au mode direct)
+  const L=Math.max(precG.length, cibleG.length); // longueur de fusion : le canal le plus court des deux noyaux est implicitement paddé de zéros
+  for(let k=1;k<=LISS_PALIERS;k++){ // programmation des LISS_PALIERS paliers de la rampe de fondu
+    setTimeout(()=>{ // à k × LISS_PAS_MS millisecondes :
+      if(gen!==lissGen[i]||!nodes[i]||!nodes[i].conv)return; // génération dépassée ou graphe arrêté entre-temps : ce palier est annulé sans rien écrire
+      const a=0.5*(1-Math.cos(Math.PI*k/LISS_PALIERS)); // progression du fondu en demi-cosinus (pente nulle aux extrémités : aucun à-coup de vitesse)
+      const m=ctx.createBuffer(2, L, ctx.sampleRate); // noyau intermédiaire de la longueur de fusion
+      const fG=new Float32Array(L), fD=new Float32Array(L); // canaux fondus du palier courant
+      for(let n=0;n<L;n++){ fG[n]=(1-a)*(n<precG.length?precG[n]:0)+a*(n<cibleG.length?cibleG[n]:0); fD[n]=(1-a)*(n<precD.length?precD[n]:0)+a*(n<cibleD.length?cibleD[n]:0); } // fusion échantillon par échantillon : h = (1−α)·précédent + α·cible (le plus court paddé de zéros)
+      m.copyToChannel(fG,0); m.copyToChannel(fD,1); // écriture des deux canaux du noyau intermédiaire
+      lissG[i]=fG; lissD[i]=fD; // mémorisation du dernier état écrit : point de départ si une nouvelle cible arrive avant la fin du fondu
+      nodes[i].conv.buffer=m; // installation du palier : le saut de coefficients entre deux paliers vaut 1/8 du saut total (≈ −18 dB sur le clic)
+      if(k===LISS_PALIERS){ // dernier palier de la rampe :
+        lissG[i]=null; lissD[i]=null; // fin de transition : plus d'état de fondu mémorisé
+        nodes[i].conv.buffer=buf; // le noyau cible EXACT remplace la fusion : état final identique au mode direct, exports WAV/CSV inchangés
+      }
+    }, k*LISS_PAS_MS); // cadence des paliers : la transition complète (96 ms) se termine avant le pas de rotation suivant (100 ms)
+  }
+}
 function applyHRIR(){ // remplace à chaud les noyaux de convolution de toutes les sources
   if(!sofa)return; // rien à faire sans SOFA
   for(let i=0;i<3;i++){ // pour chaque source
     if(nodes[i]&&nodes[i].conv&&sources[i].loaded){ // seulement si son nœud de convolution existe
       const {buf}=hrirBuffer(+$("az"+i).value, +$("el"+i).value, ctx.sampleRate); // buffer du HRIR de la source i
-      nodes[i].conv.buffer=buf; // réaffectation : le convolveur bascule sur le nouveau filtre
+      installerNoyau(i, buf); // installation via le module de lissage V4.5 : fondu par paliers si la case est cochée, affectation directe sinon (aucune autre traitement modifié)
     }
   }
 }
@@ -871,6 +908,7 @@ $("play").onclick=basculeLecture; $("play2").onclick=basculeLecture; // les deux
 function stop(){ // arrêt propre de toutes les lectures
   for(let i=0;i<3;i++){ // pour chaque source
     if(nodes[i]&&nodes[i].src){ try{nodes[i].src.stop();}catch{} } // arrête la source si elle existe
+    lissGen[i]++; lissG[i]=null; lissD[i]=null; // V4.5 : annule toute transition de lissage en cours sur cette source (les paliers programmés s'auto-neutralisent)
     nodes[i]=null; // libère la référence
   }
   playing=false; majBoutonsLecture(); // état et libellés des deux boutons lecture/stop
@@ -973,7 +1011,7 @@ $("export").onclick=async ()=>{ // bouton d'export du rendu spatialisé
 function refreshButtons(){ // active/désactive les boutons selon l'état
   const ok=sofa && sources.some(s=>s.loaded); // lecture et export WAV : SOFA + au moins une source
   $("play").disabled=!ok; $("play2").disabled=!ok; $("export").disabled=!ok; $("dist").disabled=!sofa; $("kombre").disabled=!sofa; $("gdist").disabled=!sofa; $("npts").disabled=!sofa; $("spat").disabled=!sofa; $("eqdf").disabled=!sofa; // lecture (les deux boutons), WAV, distance, ombre K, gain de distance, troncature, spatialisation, égalisation champ diffus (SOFA requis)
-  for(let i=0;i<3;i++) $("rot"+i).disabled=!(sofa && sources[i].loaded); // chaque case de rotation : SOFA + son de cette source
+  for(let i=0;i<3;i++){ $("rot"+i).disabled=!(sofa && sources[i].loaded); $("liss"+i).disabled=!(sofa && sources[i].loaded); } // chaque case de rotation et de lissage : SOFA + son de cette source
   $("csv").disabled=!sofa || !$("spat").checked; // l'export CSV nécessite le SOFA et la spatialisation active (les coefficients doivent être ceux qui jouent réellement)
 }
 const _origUpdate=updateStats; // conserve la fonction d'origine
