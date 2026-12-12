@@ -1,7 +1,7 @@
 "use strict";
 /* Campagne de structure du fichier PUBLIÉ ../SOFA_Emulator.html (garde-fous de publication). */
 /* Vérifie : syntaxe compilable du script, 7 blocs d'étape, absence d'identifiants dupliqués, */
-/* présence des cases et curseurs attendus, ordre case de rotation → case de fondu dans les blocs source, */
+/* présence des cases et curseurs attendus (dont le bouton « Position aléatoire » V4.8 et son grisage pendant */ /* la rotation), ordre case de rotation → case de fondu dans les blocs source, */
 /* un commentaire français sur CHAQUE ligne de script (tolérances documentées), et le numéro de version. */
 
 const E=(typeof require==="function"&&typeof module!=="undefined")?require("./extraire_script.js"):globalThis.__EXTRAIRE__; // chargement de la bibliothèque d'extraction (Node ou bac à sable)
@@ -27,9 +27,11 @@ function run(){ // exécute tous les cas de test et renvoie le rapport
   const ids=html.match(/id="[^"]*"/g)||[]; // tous les attributs id du fichier (y compris les gabarits des blocs source)
   const uniques=new Set(ids); // ensemble des identifiants distincts
   verif("aucun identifiant dupliqué dans le fichier", ids.length, uniques.size); // chaque gabarit de bloc source n'apparaît qu'une fois, les autres ids sont uniques
-  const requis=["interp","flip","spat","eqdf","dist","kombre","srSel","rsq","npts","gdist","prec","id=\"rot${i}\"","id=\"liss${i}\"","id=\"az${i}\"","id=\"el${i}\"","id=\"gain${i}\""]; // cases et curseurs attendus dans le fichier publié
+  const requis=["interp","flip","spat","eqdf","dist","kombre","srSel","rsq","npts","gdist","prec","id=\"rot${i}\"","id=\"liss${i}\"","id=\"az${i}\"","id=\"el${i}\"","id=\"gain${i}\"","id=\"alea${i}\""]; // cases, curseurs et bouton aléatoire V4.8 attendus dans le fichier publié
   const absents=requis.filter(id=>!html.includes(id)); // liste des contrôles manquants
-  verif("présence des cases et curseurs attendus (égalisation 2a, fondu V4.6, rotation, 7 étapes)", true, absents.length===0); // strictement tous les contrôles doivent exister dans le fichier publié
+  verif("présence des cases, curseurs et boutons attendus (égalisation 2a, fondu V4.6, rotation, aléatoire V4.8, 7 étapes)", true, absents.length===0); // strictement tous les contrôles doivent exister dans le fichier publié
+  verif("bouton « Position aléatoire » (V4.8) désactivé au chargement dans le gabarit des blocs source", true, /id="alea\$\{i\}" disabled/.test(html)); // le bouton part grisé, comme les curseurs, tant que la source n'est pas chargée
+  verif("bouton « Position aléatoire » grisé pendant la rotation automatique (logique de refreshButtons)", true, html.includes("$(\"alea\"+i).disabled=off || $(\"rot\"+i).checked")); // V4.8 : la rotation garde la main sur l'azimut, le tirage aléatoire est figé
   // ---- 4. ordre des cases dans les blocs source : rotation puis fondu dessous ----
   const iRot=html.indexOf("id=\"rot${i}\""); // position de la case de rotation automatique dans le gabarit
   const iLiss=html.indexOf("id=\"liss${i}\""); // position de la case de fondu dans le même gabarit
@@ -46,9 +48,9 @@ function run(){ // exécute tous les cas de test et renvoie le rapport
   verif("nombre de lignes de script sans commentaire (tolérances documentées)", 0, sansCommentaire, 0); // contrainte permanente : un commentaire français par ligne de code
   // ---- 6. numéro de version affiché ----
   const version=(js.match(/const VERSION="([^"]*)"/)||[])[1]; // constante de version du script
-  verif("constante VERSION du script", "4.7", version); // la version publiée et le banc doivent être alignés
+  verif("constante VERSION du script", "4.8", version); // la version publiée et le banc doivent être alignés
   const passes=cas.filter(c=>c.ok).length; // nombre de vérifications réussies
-  return { test:"Structure du fichier publié (V4.7)", passes, echecs:cas.length-passes, mesures:{lignesScript:lignes.length, ids:ids.length, erreurSyntaxe}, cas }; // rapport complet avec mesures
+  return { test:"Structure du fichier publié (V4.8)", passes, echecs:cas.length-passes, mesures:{lignesScript:lignes.length, ids:ids.length, erreurSyntaxe}, cas }; // rapport complet avec mesures
 }
 
 if (typeof module!=="undefined" && module.exports) module.exports={run}; // export Node.js
