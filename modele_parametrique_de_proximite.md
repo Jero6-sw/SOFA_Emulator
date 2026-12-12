@@ -1,14 +1,14 @@
 # Modèle paramétrique de proximité — considérations physiques et mathématiques
 
-**SOFA_Emulator v3.0** · 11/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v3.4** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
-Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V3.0) : curseur « Distance de rendu » du module Fichier SOFA, actif en lecture, en export WAV et en export CSV.
+Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V3.4) : curseur « Distance de rendu » (pourcentage) de l'étape 6 du module Rendu, actif en lecture, en export WAV et en export CSV.
 
 ---
 
 ## 1. Objectif et principe général
 
-Les bases HRTF publiques (HUTUBS, ARI, RIEC…) sont mesurées en **champ lointain**, avec le haut-parleur à une distance $R_0$ de l'ordre de 1 à 2 m. Or, l'oreille humaine perçoit la distance d'une source principalement dans le **champ proche** (< 1 m), via des indices qui n'apparaissent pas à grande distance. Le but du modèle est de **recréer ces indices à partir d'une HRTF de champ lointain**, en modifiant les coefficients HRIR eux-mêmes (« cuisson »), sans toucher au graphe audio : le convolveur reste un convolveur classique.
+Les bases HRTF publiques (HUTUBS, ARI, RIEC…) sont mesurées en **champ lointain**, avec le haut-parleur à une distance $R_0$ de l'ordre de 1 à 2 m. Or, l'oreille humaine perçoit la distance d'une source principalement dans le **champ proche** (< 1 m), via des indices qui n'apparaissent pas à grande distance. Le but du modèle est de **recréer ces indices à partir d'une HRTF de champ lointain**, en modifiant les coefficients HRIR eux-mêmes (« prétraitement »), sans toucher au graphe audio : le convolveur reste un convolveur classique.
 
 L'idée directrice vient de [Duda & Martens (1998)](https://pubs.aip.org/asa/jasa/article-abstract/104/5/3048/560609/Range-dependence-of-the-response-of-a-spherical) : dans le modèle de la sphère rigide, la partie **range-dépendante** de la HRTF se comporte comme un filtre de **basses fréquences** (ombre de tête croissante quand la source approche), tandis que la structure de **hautes fréquences** (pavillon) est quasi invariante avec la distance. On peut donc extrapoler une HRTF proche en appliquant à une HRTF lointaine : un gain $1/r$ et une correction grave différente par oreille.
 
@@ -116,11 +116,11 @@ a_1 &= -2\left[(A-1) + (A+1)c_w\right] & a_2 &= (A+1) + (A-1)c_w - \alpha
 
 La RI du biquad est obtenue par **équation aux différences directe (forme 1)** : on injecte une impulsion unité et on relève $L_{SHELF} = 512$ échantillons (~10,7 ms à 48 kHz). La troncature est naturelle : la décroissance du grave est résolue bien avant (le résidu à $R_0$, mesuré, est de $2{,}5\cdot10^{-3}$ sur des HRIR d'amplitude 1).
 
-### 5.3 Cuisson dans le HRIR
+### 5.3 Prétraitement du HRIR
 
 Le canal HRIR de chaque oreille est **convolué directement** avec la RI d'étagère de son oreille :
 
-$$h^{cuit}_{L/R}(n) = \big(h_{L/R} * s_{L/R}\big)(n) \qquad \text{sortie allongée : } N' = N + L_{SHELF} - 1$$
+$$h^{\text{prétraité}}_{L/R}(n) = \big(h_{L/R} * s_{L/R}\big)(n) \qquad \text{sortie allongée : } N' = N + L_{SHELF} - 1$$
 
 (pour un HRIR SOFA de 256 échantillons : $N' = 767$). La convolution naïve est triviale ici ($256 \times 512$ MAC par canal) et les zéros du HRIR sont sautés. Le gain $1/r$ (linéaire $= 10^{g/20}$) est appliqué **séparément**, après normalisation (voir §6.1).
 
@@ -128,28 +128,28 @@ $$h^{cuit}_{L/R}(n) = \big(h_{L/R} * s_{L/R}\big)(n) \qquad \text{sortie allong�
 
 ## 6. Intégration dans SOFA_Emulator
 
-### 6.1 Ordre de traitement (lecture et export WAV)
+### 6.1 Ordre de traitement (chaîne en 7 étapes, identique en lecture, export WAV et export CSV)
 
-Le pipeline de `hrirBuffer()` est :
+Le pipeline de `traiterHRIR()` (après `getHRIR()`, étape 1 d'acquisition) est :
 
-1. `getHRIR()` : HRIR interpolé (3 points les plus proches, existant V2.x) ;
-2. **cuisson** des étagères de proximité (`cuireProximite`) ;
-3. rééchantillonnage (sinc fenêtré ou linéaire) si la fréquence du contexte diffère de celle du SOFA ;
-4. **normalisation d'énergie** (énergie unitaire sur L+R, préserve l'ILD entre oreilles, existant V2.x) ;
-5. **gain de distance $1/r$** appliqué **après** la normalisation ;
-6. quantification float16 (si sélectionnée) ;
-7. installation dans le convolveur.
+1. `getHRIR()` : HRIR interpolé (3 points les plus proches, existant V2.x) — **étape 1, acquisition** ;
+2. **prétraitement** des étagères de proximité (`pretraiterProximite`) ;
+3. rééchantillonnage (sinc fenêtré ou linéaire) si la fréquence cible diffère de celle du SOFA ;
+4. **troncature temporelle** : nombre d'échantillons par position fixé par l'utilisateur (fondu de sortie en demi-cosinus, 0 ou plus grand que la longueur disponible = coefficients complets) ;
+5. **normalisation d'énergie** calculée sur la longueur finale (énergie unitaire sur L+R, préserve l'ILD ; l'amplitude est constante quel que soit le paramètre de troncature) ;
+6. **gain de distance $1/r$** appliqué **après** la normalisation ;
+7. quantification float16 (si sélectionnée), en **dernier**.
 
-Le point 5 est crucial : la normalisation d'énergie (étape 4) rendrait le gain $1/r$ inutile si elle était appliquée après lui ; l'ordre normalisation → gain garantit que le niveau de distance survit, tout en conservant l'ILD (la normalisation est commune aux deux oreilles). La quantification float16 s'applique en dernier : **le CSV exporté est exactement le signal qui joue**, correction de proximité comprise.
+Le point 6 est crucial : la normalisation d'énergie (étape 5) rendrait le gain $1/r$ inutile si elle était appliquée après lui ; l'ordre normalisation → gain garantit que le niveau de distance survit, tout en conservant l'ILD (la normalisation est commune aux deux oreilles). La quantification float16 s'applique en dernier : **le CSV exporté est exactement le signal qui joue**, correction de proximité comprise.
 
 ### 6.2 Export CSV
 
-Chaque position mesurée $m$ du fichier SOFA est cuite individuellement :
+Chaque position mesurée $m$ du fichier SOFA est prétraitée individuellement :
 
 - l'azimut SOFA (antihoraire) est converti en convention UI : $\theta_{UI} = -\text{azimut}_{SOFA}$ ;
 - les corrections sont calculées pour $(\theta_{UI}, \text{élévation}, r)$ de cette position ;
 - l'ordre des oreilles du fichier (`earSwap`, détecté via `ReceiverPosition`) est respecté : le canal récepteur 1 reçoit l'étagère de l'oreille qu'il représente réellement ;
-- les colonnes de coefficients passent de $N$ à $N + L_{SHELF} - 1$ par canal, et une ligne de métadonnée `# distance de rendu` documente le modèle appliqué.
+- les colonnes de coefficients comptent $\min(p,\ N + L_{SHELF} - 1)$ valeurs par canal ($p$ = échantillons par position, par défaut $N$ du .sofa), et une ligne de métadonnée `# distance de rendu` documente le modèle appliqué.
 
 ### 6.3 Export WAV
 
@@ -181,15 +181,15 @@ Plage du curseur : 0,25 à 2 m (pas 0,05 m). À $r \geq 1{,}5$ m, toutes les cor
 | À la distance de mesure $R_0$ (toute direction) | corrections nulles | $c_L = c_R = 0$ exactement (0°, 37°/−42°, 90°) ✓ |
 | À 2 m | effet résiduel négligeable | ±0,1 dB, gain −1,41 dB ✓ |
 | Gain DC de l'étagère | $10^{c/20}$ | exact au centième de dB ✓ |
-| Longueur de canal cuit | $256 + 511 = 767$ | 767 ✓ |
-| Identité à $R_0$ (cuisson d'un HRIR test) | gain seul | écart max $2{,}5\cdot10^{-3}$ ✓ |
+| Longueur de canal prétraité | $256 + 511 = 767$ | 767 ✓ |
+| Identité à $R_0$ (prétraitement d'un HRIR test) | gain seul | écart max $2{,}5\cdot10^{-3}$ ✓ |
 | Stabilité biquad ($c \in [-15,+15]$ dB) | pôles < 1 | rayon ≤ 0,993 ✓ |
 
 ## 9. Limites connues et pistes d'amélioration
 
 1. **Sphère vs tête réelle** : le modèle ignore torse et pavillon ; justifié par l'invariance en distance du pavillon (§2.3), mais la transition grave n'est pas la solution exacte de Rayleigh. Une version calculant la série complète (ou tabulée depuis [Duda & Martens, 1998](https://pubs.aip.org/asa/jasa/article-abstract/104/5/3048/560609/Range-dependence-of-the-response-of-a-spherical)) affinerait la forme de l'étagère.
 2. **Pas de compensation d'ITD résiduelle** (§2.4) : quelques dizaines de µs, négligeables en première approche ; un `DelayNode` asymétrique l'ajouterait.
-3. **Distance globale, pas par source** : choix de la V3.0 (un seul curseur au module SOFA) ; l'extension par source est triviale (une correction par source).
+3. **Distance globale, pas par source** : choix de la V3.0 (un seul curseur, désormais étape 6 du module Rendu) ; l'extension par source est triviale (une correction par source).
 4. **Clics au changement brusque de distance** : le noyau du convolveur est remplacé d'un bloc (comme pour la rotation) ; le crossfade à deux convolveurs par source traiterait simultanément les craquements de rotation (voir `Craquements.md`).
 5. **Calibrage de $K$** : la valeur 1,5 donne ~8 dB d'ILD grave à 25 cm en latéral ; les données humaines ([Brungart et al., 1999](https://pubs.aip.org/asa/jasa/article-abstract/106/4/1956/556634/Auditory-localization-of-nearby-sources-II)) montrent jusqu'à ~20 dB à 500 Hz ; le réglage final doit se faire à l'écoute, éventuellement contre des mesures champ proche humaines ([SCUT, JASA-EL 2018](https://pubs.aip.org/asa/jasa/article/143/3/EL194/609761/Near-field-head-related-transfer-function)).
 6. **Reverbération** : le modèle simule une source en champ libre ; la perception de distance dépend aussi du rapport son direct/réverbéré (non traité ici).
@@ -210,4 +210,4 @@ Plage du curseur : 0,25 à 2 m (pas 0,05 m). À $r \geq 1{,}5$ m, toutes les cor
 
 ---
 
-*SOFA_Emulator est un fichier HTML unique (lecteur SOFA NetCDF-3, convolution binaurale Web Audio, export WAV/CSV). Ce modèle est implémenté dans les fonctions `distOreilles`, `correctionsProximite`, `shelfBiquad`, `shelfIR`, `cuirCanal` et `cuireProximite` de `SOFA_Emulator.html`, chaque ligne commentée en français.*
+*SOFA_Emulator est un fichier HTML unique (lecteur SOFA NetCDF-3, convolution binaurale Web Audio, export WAV/CSV). Ce modèle est implémenté dans les fonctions `distOreilles`, `correctionsProximite`, `shelfBiquad`, `shelfIR`, `pretraiterCanal` et `pretraiterProximite` de `SOFA_Emulator.html`, chaque ligne commentée en français.*
