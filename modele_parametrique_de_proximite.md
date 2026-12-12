@@ -1,8 +1,8 @@
 # Modèle paramétrique de proximité — considérations physiques et mathématiques
 
-**SOFA_Emulator v3.4** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v3.5** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
-Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V3.4) : curseur « Distance de rendu » (pourcentage) de l'étape 6 du module Rendu, actif en lecture, en export WAV et en export CSV.
+Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V3.5) : curseur « Distance de rendu » (pourcentage) de l'étape 6 du module Rendu, actif en lecture, en export WAV et en export CSV.
 
 ---
 
@@ -70,7 +70,7 @@ $$g = 20\log_{10}\left(\frac{R_0}{r}\right) \ \text{dB}, \quad \text{borné à }
 
 nul à $r = R_0$ (aucune modification à la distance de mesure).
 
-### 4.2 Corrections d'étagère par oreille (ILD de proximité)
+### 4.2 Corrections de filtrage de proximité par oreille (ILD de proximité)
 
 La correction de chaque oreille est l'**écart de géométrie** entre la distance demandée et la distance de mesure, **ancré** sur la géométrie de référence :
 
@@ -87,15 +87,15 @@ Le modèle géométrique pur ($K=1$) ne compte que le rapport $1/d$ des pression
 
 ### 4.4 Bornes de sécurité
 
-Chaque correction (gain et étagères) est bornée à $\pm 15$ dB : à $r = 0{,}25$ m avec $R_0 = 1{,}7$ m, le gain brut serait de $+16{,}6$ dB ; il est plafonné à $+15$ dB pour éviter les surprises de niveau en très proche.
+Chaque correction (gain et filtres de proximité) est bornée à $\pm 15$ dB : à $r = 0{,}25$ m avec $R_0 = 1{,}7$ m, le gain brut serait de $+16{,}6$ dB ; il est plafonné à $+15$ dB pour éviter les surprises de niveau en très proche.
 
 ---
 
 ## 5. Conception du filtre
 
-### 5.1 Étagère grave biquad
+### 5.1 Filtre de proximité des graves (biquad)
 
-Chaque correction $c_{L}, c_{R}$ est réalisée par un **étagère grave de premier ordre** (biquad), dérivée des formules de l'[Audio EQ Cookbook de R. Bristow-Johnson](https://webaudio.github.io/Audio-EQ-Cookbook/audio-eq-cookbook.html) sous une forme simplifiée : $A = 10^{c/40}$, $\omega_0 = 2\pi f_0 / f_s$, $\alpha = \sin\omega_0/\sqrt{2}$ (soit $Q = 1/\sqrt 2$), $c_w = \cos\omega_0$ :
+Chaque correction $c_{L}, c_{R}$ est réalisée par un **filtre de proximité des graves de premier ordre** (biquad), dérivée des formules de l'[Audio EQ Cookbook de R. Bristow-Johnson](https://webaudio.github.io/Audio-EQ-Cookbook/audio-eq-cookbook.html) sous une forme simplifiée : $A = 10^{c/40}$, $\omega_0 = 2\pi f_0 / f_s$, $\alpha = \sin\omega_0/\sqrt{2}$ (soit $Q = 1/\sqrt 2$), $c_w = \cos\omega_0$ :
 
 $$\begin{aligned}
 b_0 &= A\left[(A+1) - (A-1)c_w + \alpha\right] & b_1 &= 2A\left[(A-1) - (A+1)c_w\right] \\
@@ -110,17 +110,17 @@ a_1 &= -2\left[(A-1) + (A+1)c_w\right] & a_2 &= (A+1) + (A-1)c_w - \alpha
 | Gain à DC ($z=1$) | exactement $10^{c/20}$ (les termes en $\alpha$ s'annulent) |
 | Gain à Nyquist ($z=-1$) | 0 dB exactement (aucun effet sur l'aigu) |
 | Rayon des pôles | ≤ 0,993 → stable pour tout gain de la plage |
-| Transition | étagère douce, effet nul au-dessus de ~1 kHz |
+| Transition | transition douce, effet nul au-dessus de ~1 kHz |
 
 ### 5.2 Réponse impulsionnelle et troncature
 
-La RI du biquad est obtenue par **équation aux différences directe (forme 1)** : on injecte une impulsion unité et on relève $L_{SHELF} = 512$ échantillons (~10,7 ms à 48 kHz). La troncature est naturelle : la décroissance du grave est résolue bien avant (le résidu à $R_0$, mesuré, est de $2{,}5\cdot10^{-3}$ sur des HRIR d'amplitude 1).
+La RI du biquad est obtenue par **équation aux différences directe (forme 1)** : on injecte une impulsion unité et on relève $L_{PROX} = 512$ échantillons (~10,7 ms à 48 kHz). La troncature est naturelle : la décroissance du grave est résolue bien avant (le résidu à $R_0$, mesuré, est de $2{,}5\cdot10^{-3}$ sur des HRIR d'amplitude 1).
 
 ### 5.3 Prétraitement du HRIR
 
-Le canal HRIR de chaque oreille est **convolué directement** avec la RI d'étagère de son oreille :
+Le canal HRIR de chaque oreille est **convolué directement** avec la RI du filtre de proximité de son oreille :
 
-$$h^{\text{prétraité}}_{L/R}(n) = \big(h_{L/R} * s_{L/R}\big)(n) \qquad \text{sortie allongée : } N' = N + L_{SHELF} - 1$$
+$$h^{\text{prétraité}}_{L/R}(n) = \big(h_{L/R} * s_{L/R}\big)(n) \qquad \text{sortie allongée : } N' = N + L_{PROX} - 1$$
 
 (pour un HRIR SOFA de 256 échantillons : $N' = 767$). La convolution naïve est triviale ici ($256 \times 512$ MAC par canal) et les zéros du HRIR sont sautés. Le gain $1/r$ (linéaire $= 10^{g/20}$) est appliqué **séparément**, après normalisation (voir §6.1).
 
@@ -133,7 +133,7 @@ $$h^{\text{prétraité}}_{L/R}(n) = \big(h_{L/R} * s_{L/R}\big)(n) \qquad \text{
 Le pipeline de `traiterHRIR()` (après `getHRIR()`, étape 1 d'acquisition) est :
 
 1. `getHRIR()` : HRIR interpolé (3 points les plus proches, existant V2.x) — **étape 1, acquisition** ;
-2. **prétraitement** des étagères de proximité (`pretraiterProximite`) ;
+2. **prétraitement de proximité** : les filtres sont intégrés aux canaux par convolution (`pretraiterProximite`) ;
 3. rééchantillonnage (sinc fenêtré ou linéaire) si la fréquence cible diffère de celle du SOFA ;
 4. **troncature temporelle** : nombre d'échantillons par position fixé par l'utilisateur (fondu de sortie en demi-cosinus, 0 ou plus grand que la longueur disponible = coefficients complets) ;
 5. **normalisation d'énergie** calculée sur la longueur finale (énergie unitaire sur L+R, préserve l'ILD ; l'amplitude est constante quel que soit le paramètre de troncature) ;
@@ -148,12 +148,12 @@ Chaque position mesurée $m$ du fichier SOFA est prétraitée individuellement :
 
 - l'azimut SOFA (antihoraire) est converti en convention UI : $\theta_{UI} = -\text{azimut}_{SOFA}$ ;
 - les corrections sont calculées pour $(\theta_{UI}, \text{élévation}, r)$ de cette position ;
-- l'ordre des oreilles du fichier (`earSwap`, détecté via `ReceiverPosition`) est respecté : le canal récepteur 1 reçoit l'étagère de l'oreille qu'il représente réellement ;
-- les colonnes de coefficients comptent $\min(p,\ N + L_{SHELF} - 1)$ valeurs par canal ($p$ = échantillons par position, par défaut $N$ du .sofa), et une ligne de métadonnée `# distance de rendu` documente le modèle appliqué.
+- l'ordre des oreilles du fichier (`earSwap`, détecté via `ReceiverPosition`) est respecté : le canal récepteur 1 reçoit le filtre de proximité de l'oreille qu'il représente réellement ;
+- les colonnes de coefficients comptent $\min(p,\ N + L_{PROX} - 1)$ valeurs par canal ($p$ = échantillons par position, par défaut $N$ du .sofa), et une ligne de métadonnée `# distance de rendu` documente le modèle appliqué.
 
 ### 6.3 Export WAV
 
-Le rendu hors ligne (`OfflineAudioContext`) passe par le même `hrirBuffer()` : l'export WAV est donc identique à l'écoute. La durée du rendu intègre la queue d'étagère ($+L_{SHELF}$ échantillons).
+Le rendu hors ligne (`OfflineAudioContext`) passe par le même `hrirBuffer()` : l'export WAV est donc identique à l'écoute. La durée du rendu intègre la queue du filtre de proximité ($+L_{PROX}$ échantillons).
 
 ---
 
@@ -164,11 +164,11 @@ Le rendu hors ligne (`OfflineAudioContext`) passe par le même `hrirBuffer()` : 
 | `TETE_A` ($a$) | 0,0875 m | rayon de tête ; mesurable sur le maillage 3D du sujet (HUTUBS) |
 | `R0` | 1,7 m | distance de mesure de la HRTF ; **à ajuster selon le fichier utilisé** (HUTUBS ≈ 1,7 m, vérifier la documentation du jeu ; l'erreur n'affecte que le gain global, pas l'ILD) |
 | `K_OMBRE` ($K$) | 1,5 | coefficient d'ombre : bouton de calibrage perceptuel (1 = géométrie pure, 2–2,5 = données de Brungart) |
-| `FREQ_SHELF` ($f_0$) | 350 Hz | coin de l'étagère grave (plein en dessous, nul au-dessus de ~1 kHz) |
-| `L_SHELF` | 512 échant. | longueur de RI d'étagère (~10,7 ms à 48 kHz) |
+| `FREQ_PROX` ($f_0$) | 350 Hz | fréquence de transition du filtre de proximité (correction pleine en dessous, nulle au-dessus de ~1 kHz) |
+| `L_PROX` | 512 échant. | longueur de la RI du filtre de proximité (~10,7 ms à 48 kHz) |
 | borne | ±15 dB | plafond de sécurité de chaque correction |
 
-Plage du curseur : 0,25 à 2 m (pas 0,05 m). À $r \geq 1{,}5$ m, toutes les corrections sont < 1 dB : l'effet s'éteint naturellement, sans fondu artificiel.
+Plage du curseur : 25 % à 200 % (pas 5 % ; distance $r$ = pourcentage/100, soit 0,25 à 2 m). À $r \geq 1{,}5$ m, toutes les corrections sont < 1 dB : l'effet s'éteint naturellement, sans fondu artificiel.
 
 ---
 
@@ -180,14 +180,14 @@ Plage du curseur : 0,25 à 2 m (pas 0,05 m). À $r \geq 1{,}5$ m, toutes les cor
 | Source latérale (90°), 25 cm | oreille proche boostée, opposée atténuée | $c_R = +4{,}92$, $c_L = -3{,}26$, ILD grave **8,18 dB** ✓ |
 | À la distance de mesure $R_0$ (toute direction) | corrections nulles | $c_L = c_R = 0$ exactement (0°, 37°/−42°, 90°) ✓ |
 | À 2 m | effet résiduel négligeable | ±0,1 dB, gain −1,41 dB ✓ |
-| Gain DC de l'étagère | $10^{c/20}$ | exact au centième de dB ✓ |
+| Gain DC du filtre de proximité | $10^{c/20}$ | exact au centième de dB ✓ |
 | Longueur de canal prétraité | $256 + 511 = 767$ | 767 ✓ |
 | Identité à $R_0$ (prétraitement d'un HRIR test) | gain seul | écart max $2{,}5\cdot10^{-3}$ ✓ |
 | Stabilité biquad ($c \in [-15,+15]$ dB) | pôles < 1 | rayon ≤ 0,993 ✓ |
 
 ## 9. Limites connues et pistes d'amélioration
 
-1. **Sphère vs tête réelle** : le modèle ignore torse et pavillon ; justifié par l'invariance en distance du pavillon (§2.3), mais la transition grave n'est pas la solution exacte de Rayleigh. Une version calculant la série complète (ou tabulée depuis [Duda & Martens, 1998](https://pubs.aip.org/asa/jasa/article-abstract/104/5/3048/560609/Range-dependence-of-the-response-of-a-spherical)) affinerait la forme de l'étagère.
+1. **Sphère vs tête réelle** : le modèle ignore torse et pavillon ; justifié par l'invariance en distance du pavillon (§2.3), mais la transition grave n'est pas la solution exacte de Rayleigh. Une version calculant la série complète (ou tabulée depuis [Duda & Martens, 1998](https://pubs.aip.org/asa/jasa/article-abstract/104/5/3048/560609/Range-dependence-of-the-response-of-a-spherical)) affinerait la forme du filtre.
 2. **Pas de compensation d'ITD résiduelle** (§2.4) : quelques dizaines de µs, négligeables en première approche ; un `DelayNode` asymétrique l'ajouterait.
 3. **Distance globale, pas par source** : choix de la V3.0 (un seul curseur, désormais étape 6 du module Rendu) ; l'extension par source est triviale (une correction par source).
 4. **Clics au changement brusque de distance** : le noyau du convolveur est remplacé d'un bloc (comme pour la rotation) ; le crossfade à deux convolveurs par source traiterait simultanément les craquements de rotation (voir `Craquements.md`).
@@ -210,4 +210,4 @@ Plage du curseur : 0,25 à 2 m (pas 0,05 m). À $r \geq 1{,}5$ m, toutes les cor
 
 ---
 
-*SOFA_Emulator est un fichier HTML unique (lecteur SOFA NetCDF-3, convolution binaurale Web Audio, export WAV/CSV). Ce modèle est implémenté dans les fonctions `distOreilles`, `correctionsProximite`, `shelfBiquad`, `shelfIR`, `pretraiterCanal` et `pretraiterProximite` de `SOFA_Emulator.html`, chaque ligne commentée en français.*
+*SOFA_Emulator est un fichier HTML unique (lecteur SOFA NetCDF-3, convolution binaurale Web Audio, export WAV/CSV). Ce modèle est implémenté dans les fonctions `distOreilles`, `correctionsProximite`, `biquadProximite`, `riProximite`, `pretraiterCanal` et `pretraiterProximite` de `SOFA_Emulator.html`, chaque ligne commentée en français.*
