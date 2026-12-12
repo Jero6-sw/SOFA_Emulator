@@ -1,8 +1,8 @@
 # Modèle paramétrique de proximité — considérations physiques et mathématiques
 
-**SOFA_Emulator v3.6** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v3.7** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
-Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V3.6) : curseur « Distance de rendu » (pourcentage) de l'étape 6 du module Rendu, actif en lecture, en export WAV et en export CSV.
+Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V3.7) : curseur « Distance de rendu » (pourcentage) de l'étape 2 du module Rendu, actif en lecture, en export WAV et en export CSV ; le gain 1/r de l'étape 6 est neutralisable séparément par sa case à cocher.
 
 ---
 
@@ -189,7 +189,7 @@ Plage du curseur : 1 % à 200 % (pas 1 % ; distance $r$ = pourcentage/100, soit 
 
 1. **Sphère vs tête réelle** : le modèle ignore torse et pavillon ; justifié par l'invariance en distance du pavillon (§2.3), mais la transition grave n'est pas la solution exacte de Rayleigh. Une version calculant la série complète (ou tabulée depuis [Duda & Martens, 1998](https://pubs.aip.org/asa/jasa/article-abstract/104/5/3048/560609/Range-dependence-of-the-response-of-a-spherical)) affinerait la forme du filtre.
 2. **Pas de compensation d'ITD résiduelle** (§2.4) : quelques dizaines de µs, négligeables en première approche ; un `DelayNode` asymétrique l'ajouterait.
-3. **Distance globale, pas par source** : choix de la V3.0 (un seul curseur, désormais étape 6 du module Rendu) ; l'extension par source est triviale (une correction par source).
+3. **Distance globale, pas par source** : choix de la V3.0 (un seul curseur, désormais à l'étape 2 du module Rendu) ; l'extension par source est triviale (une correction par source).
 4. **Clics au changement brusque de distance** : le noyau du convolveur est remplacé d'un bloc (comme pour la rotation) ; le crossfade à deux convolveurs par source traiterait simultanément les craquements de rotation (voir `Craquements.md`).
 5. **Calibrage de $K$** : la valeur 1,5 donne ~8 dB d'ILD grave à 25 cm en latéral ; les données humaines ([Brungart et al., 1999](https://pubs.aip.org/asa/jasa/article-abstract/106/4/1956/556634/Auditory-localization-of-nearby-sources-II)) montrent jusqu'à ~20 dB à 500 Hz ; le réglage final doit se faire à l'écoute, éventuellement contre des mesures champ proche humaines ([SCUT, JASA-EL 2018](https://pubs.aip.org/asa/jasa/article/143/3/EL194/609761/Near-field-head-related-transfer-function)).
 6. **Reverbération** : le modèle simule une source en champ libre ; la perception de distance dépend aussi du rapport son direct/réverbéré (non traité ici).
