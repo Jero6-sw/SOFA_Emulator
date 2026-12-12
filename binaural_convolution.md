@@ -1,6 +1,6 @@
 # Convolution binaurale — principe, traitement mathématique et implémentations
 
-**SOFA_Emulator v4.5** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v4.6** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
 Ce document détaille la convolution binaurale telle qu'utilisée par l'émulateur : principe physique et mathématique, synoptique général du traitement, implémentation en **JavaScript/Web Audio** (celle du fichier `SOFA_Emulator.html`), et volet **DSP/FPGA** pour une éventuelle réalisation matérielle.
 
@@ -146,13 +146,13 @@ Lecture :
 
 ### 3.1 Architecture
 
-L'émulateur délègue la convolution temps réel au **`ConvolverNode`** du Web Audio API ([spécification W3C](https://www.w3.org/TR/webaudio/)), un nœud natif compilé qui applique en interne la convolution partitionnée par FFT :
+Depuis la V4.6, l'émulateur ne délègue plus la convolution temps réel au `ConvolverNode` du Web Audio : la lecture passe par un **moteur de convolution FIR maison** (AudioWorklet `noyau-fir`) qui réplique exactement l'architecture visée en DSP/FPGA — convolution directe par blocs de 128 échantillons, **banc de coefficients actif** (celui que le FIR lit) et **banc cible** (chargé coefficient par coefficient, hors du chemin audio), historique d'entrée jamais réinitialisé. Le `ConvolverNode` ([spécification W3C](https://www.w3.org/TR/webaudio/)) reste utilisé pour l'export WAV hors ligne et sert de **repli automatique** si l'AudioWorklet est indisponible (contexte non sécurisé, vieux navigateur) :
 
 ```text
 BufferSource (WAV, boucle)
       │
-ConvolverNode (noyau = HRIR prétraitée, normalize=false)
-      │
+AudioWorklet noyau-fir (FIR directe : banc actif ← banc cible, fondu par blocs de 128)
+      │   └─ repli si AudioWorklet indisponible : ConvolverNode (bascule directe)
 GainNode (gain utilisateur + gain du mixage)
       │
    mixage maître ──► sortie stéréo
@@ -162,19 +162,19 @@ Points clés de l'implémentation :
 
 - **chaîne unique `traiterHRIR`** : les étapes 2 à 7 du §2.3 (prétraitement, rééchantillonnage, troncature, normalisation, gain, quantification) sont réalisées par une seule fonction, appelée à l'identique par la **lecture audio** (`hrirBuffer`), l'**export WAV** et l'**export CSV** — les trois sorties sont donc garanties cohérentes entre elles ; l'étape 1 (acquisition/interpolation) est assurée par `getHRIR` ;
 
-- **un convolveur par source** (A, B, C), noyau stéréo installé via `conv.buffer = buf` ;
+- **un moteur FIR par source** (A, B, C) : un nœud `AudioWorkletNode` mono en entrée, stéréo en sortie ; les nouveaux coefficients partent par `port.postMessage` (transfert sans copie des deux bancs) ; en repli, un `ConvolverNode` par source, noyau stéréo installé via `conv.buffer = buf` ;
 - **`normalize=false`** : la normalisation d'énergie est faite à la main à l'étape 5 du §2.3, pour préserver l'ILD entre oreilles ;
 - **gain maître à l'unité (V4.3)** : plus de marge de saturation artificielle (l'ancien facteur 0,5 / −6 dB est supprimé, en lecture comme à l'export WAV) ; le niveau est porté par la normalisation à énergie 2 de l'étape 5 : une source au centre sort au même niveau que le fichier joué direct ;
 - **bypass de spatialisation (V4.3)** : la case de l'étape 1 remplace les noyaux par un Dirac stéréo ($y_L = y_R = x$), sans reconstruire le graphe — les trois sources restent mixées avec leurs gains ; l'export CSV est désactivé dans ce mode ; l'égalisation en champ diffus (V4.4, case 2a) s'applique automatiquement de façon identique à la lecture, à l'export WAV et à l'export CSV (mention dans l'en-tête), et n'a aucun effet dans ce bypass (le Dirac identité n'est pas convolué) ;
-- **remplacement à chaud** : `applyHRIR()` change le noyau pendant la lecture (rotation, distance, rééchantillonnage, précision) ; le navigateur bascule au quantum de rendu suivant (128 échantillons), **sans fondu**, d'où les clics documentés dans `Craquements.md` — supprimés depuis la V4.5 par le lissage ci-dessous ;
-- **lissage temporel des coefficients (V4.5)** : module **entièrement indépendant** qui supprime ces clics sans toucher au `ConvolverNode`, au graphe ni à la chaîne des 7 étapes : `applyHRIR()` délègue chaque installation à `installerNoyau(i, buf)` ; case cochée (défaut, une par source, sous « Rotation automatique »), le nouveau noyau est installé par **8 paliers espacés de 12 ms** (≈ 96 ms de transition, terminée avant le pas de rotation de 100 ms) ; au palier $k$ le tampon installé vaut $h_k[n] = (1-\\alpha_k)\\,h_\\text{préc}[n] + \\alpha_k\\,h_\\text{cible}[n]$ avec $\\alpha_k = \\tfrac{1}{2}(1-\\cos \\pi k/8)$ (rampe en demi-cosinus : pente nulle aux extrémités) ; le canal le plus court des deux noyaux est paddé de zéros pour la fusion ; le **dernier palier installe le tampon cible exact** : l'état final est identique au mode direct, les exports WAV/CSV (rendus hors ligne sur les coefficients finaux) et le golden model du CSV ne changent donc pas ; une nouvelle cible arrivant en cours de fondu repart du **dernier état écrit** (continuité), un compteur de génération rend inertes les paliers obsolètes et `stop()` annule toute transition ; case décochée, hors lecture ou premier noyau du graphe : affectation directe, comportement strictement identique aux versions précédentes ; l'atténuation du clic vient de la division du saut : chaque palier ne porte que 1/8 du saut total (≈ −18 dB) ;
-- **export WAV** : le même graphe est reconstruit dans un `OfflineAudioContext` (rendu plus rapide que temps réel, déterministe) ;
+- **remplacement à chaud** : `applyHRIR()` envoie la nouvelle cible pendant la lecture (rotation, distance, rééchantillonnage, précision) : le banc cible est rempli **coefficient par coefficient sans interrompre le rendu** — plus aucune réécriture du type `conv.buffer`, dont la reconstruction interne de l'état du ConvolverNode à chaque affectation était la cause des craquements documentés dans `Craquements.md` (le fondu par paliers de la V4.5 restait audible car chacun de ses paliers réinitialisait l'état : neuf affectations par transition au lieu d'une) ;
+- **moteur FIR maison et fondu par blocs (V4.6)** : à chaque bloc de rendu (128 échantillons), le banc actif avance vers le banc cible : $h \leftarrow h + (h_\text{cible} - h)/r$, le compteur $r$ décrémentant de $P = 32$ à 1 — convergence **exacte en 32 blocs ≈ 85 ms** à 48 kHz, terminée avant le pas de rotation de 100 ms ; le premier pas ne porte que 1/32 du saut total (contre le saut entier d'une bascule de `conv.buffer`) ; la convolution étant **linéaire en $h$** et l'historique d'entrée étant conservé (le moteur appartient à l'application), ce fondu de coefficients est un **véritable fondu croisé de signaux**, mathématiquement continu — la correction exacte du défaut de la V4.5, dont le fondu était juste mais dont le support (réaffectation du tampon du ConvolverNode) détruisait l'état à chaque palier ; les coefficients intermédiaires sont quantifiés sur la grille float16 du sélecteur de précision (miroir de la BRAM de la cible matérielle) ; une nouvelle cible arrivant en cours de transition reprend **de l'état courant du banc actif** ; premier noyau, changement de longueur ou case décochée : installation directe ; `stop()` envoie un message d'arrêt qui libère les bancs et l'historique ; les exports WAV/CSV, rendus hors ligne sur les coefficients cibles finaux, ne changent pas (golden model du CSV préservé) ;
+- **export WAV** : le même graphe est reconstruit dans un `OfflineAudioContext` (rendu plus rapide que temps réel, déterministe) avec le `ConvolverNode` de repli sur les **coefficients cibles finaux** — exactement l'état où le moteur maison converge, les deux moteurs sont donc garantis cohérents ;
 - **analyse spectrale temps réel (module 4)** : un `AnalyserNode` (FFT 4096, lissage 75 %) est branché après le mixage maître (`master → analyseur → destination`) et alimente un bargraph de 64 barres logarithmiques (30 Hz à 16 kHz, −80 à 0 dB) avec capuchons de maximum glissant sur 3 s (maintien puis chute à 20 dB/s) ; il est transparent pour le son et absent du graphe d'export WAV/CSV ;
 - **prétraitement à phase nulle par FFT** : depuis la V4.0, le prétraitement (`pretraiterProximite`, complété par l'égalisation en champ diffus `calculerEqDiffus` en V4.4) compose les modules dans une FFT unique $O(M \log M)$ en `Float64Array`, une fois par changement de position (pas de contrainte temps réel).
 
 ### 3.2 Spécificités numériques
 
-Le Web Audio travaille en **float32** : l'émulateur écrit les coefficients en `Float32Array` (`copyToChannel`) et, pour le test d'écoute float16, applique la quantification aller-retour IEEE-754 demi-précision en **dernière étape** (étape 7 du §2.3), juste avant l'installation dans le convolveur : le CSV hexadécimal exporté correspond exactement au signal joué.
+Le Web Audio travaille en **float32** : l'émulateur écrit les coefficients en `Float32Array` (`copyToChannel`) et, pour le test d'écoute float16, applique la quantification aller-retour IEEE-754 demi-précision en **dernière étape** (étape 7 du §2.3), juste avant l'installation : le CSV hexadécimal exporté correspond exactement au signal joué. Depuis la V4.6, le moteur maison accumule en double précision (float64) et rend en float32, et les coefficients de son banc actif vivent sur la grille float16 du sélecteur lorsqu'il est actif — le moteur Web est ainsi un **simulateur bit à bit de la BRAM de coefficients** de la cible DSP/FPGA.
 
 ---
 
@@ -208,7 +208,7 @@ I2S / TDM ──► DMA ──► tampon circulaire x[n]
 
 - **FIR direct** pour de courts noyaux : filtres FIR de CMSIS-DSP (`arm_fir_f32`), SIMD 32 bits, un canal par instance ; le noyau stéréo 767 taps × 6 canaux ≈ 221 MMAC/s reste faible pour un Cortex-M7 à 600 MHz avec MAC SIMD double ; en configuration 32 kHz / 192 coefs (§4), les 36,9 MMAC/s des 6 canaux occupent ~6 % d'un cœur à 600 MHz (1 MAC/cycle) ;
 - **convolution partitionnée** pour économiser l'énergie : FFT réelle (`arm_rfft_fast_f32`) de taille 1024–2048, overlap-add uniforme ([Wefers, 2015](https://doi.org/10.20381/ruor-7651)) ; latence ajoutée = 1 bloc (ex. 512/48 000 = 10,7 ms) ;
-- **changement de noyau sans clic** : **double tampon (ping-pong)** du noyau : le nouveau noyau est écrit dans la banque inactive puis basculé atomiquement au prochain bloc — équivalent matériel du crossfade recommandé pour le `ConvolverNode` ; le lissage V4.5 (§4.4) fond la banque inactive par paliers **avant** la bascule ;
+- **changement de noyau sans clic** : le nouveau noyau est chargé **coefficient par coefficient dans une banque cible** pendant que le FIR continue de lire la banque active, qui converge ensuite vers la cible bloc par bloc (§4.4) — la bascule atomique ping-pong n'est plus nécessaire : le fondu met à jour la banque active in place entre deux blocs ;
 - **arithmétique** : float32 (SHARC natif), ou virgule fixe Q31 avec accumulateur 64/80 bits (Blackfin, Cortex-M4) ; la quantification float16 de l'émulateur trouve son équivalent fixe dans le choix Q1.15/Q1.31 et l'arrondi au plus proche pair.
 
 ### 4.2 FPGA (Xilinx/AMD, Intel/Altera)
@@ -238,26 +238,27 @@ Une seule engine FFT (radix-2/radix-4, IP fournisseur), un multiplieur complexe 
 **Points de conception FPGA communs :**
 
 - **virgule fixe** : entrée I2S en Q1.31 (ou Q1.15), coefficients en Q1.15/Q1.31, accumulation 48 bits native DSP48, saturation + arrondi en sortie ; la dynamique est maîtrisée par la même normalisation d'énergie que l'émulateur (§2.3) ;
-- **stockage des noyaux** : BRAM double port, **double banc (ping-pong)** pour la mise à jour à chaud sans clic (même problématique que le remplacement de `conv.buffer`) ; le fondu V4.5 (§4.4) s'écrit dans la banque inactive avant bascule ;
+- **stockage des noyaux** : BRAM double port pour la banque active (lue par le FIR) et la banque cible (écrite par le chargeur, un mot par accès) ; le fondu V4.6 (§4.4) met à jour la banque active **in place** entre deux blocs — le double banc ping-pong de la banque active n'est plus nécessaire, seule la banque cible s'ajoute (~2,3 ko en configuration du §4) ;
 - **flux audio** : I2S/TDM8 entrée, latence de mesure en échantillons (pas en blocs) pour la variante parallèle — précieuse pour le suivi de rotation en temps réel ;
 - **ordre de bit exact** : si l'objectif est de répliquer l'émulateur bit à bit, la quantification float16 du CSV (étape 7, appliquée en dernier après fenêtrage et normalisation) doit être répliquée par le même arrondi IEEE-754 demi-précision avant conversion fixe — c'est le sens du CSV hexadécimal exporté : servir de vecteur de test (golden model) pour le DSP/FPGA.
 
-### 4.4 Lissage temporel des coefficients (V4.5) : implémentation et surcoût
+### 4.4 Fondu des coefficients par bancs actif/cible (V4.6) : implémentation et surcoût
 
-L'équivalent embarqué du module V4.5 (§3.1) remplace les 8 réécritures de `conv.buffer` par un **rafraîchissement périodique de la banque de coefficients active**, avec la même rampe en demi-cosinus à 8 paliers : résultat sonore identique, mais sans les aléas de minuterie du JavaScript — chaque bloc audio est calculé avec des coefficients déjà à jour.
+Le moteur Web V4.6 (§3.1) **est** l'implémentation embarquée : convolution FIR directe, banc actif lu par le FIR, banc cible chargé coefficient par coefficient, historique d'entrée jamais réinitialisé, fondu par blocs. Le portage DSP/FPGA n'est pas une adaptation mais une transcription — c'était le but : tester dans le navigateur exactement ce que la cible calculera.
 
-**Protocole commun (DSP et FPGA), calqué sur le module Web :**
+**Protocole commun (DSP et FPGA), identique au processeur `noyau-fir` publié :**
 
-1. à l'arrivée d'un nouveau noyau $h_\\text{cible}$ (pas de rotation, changement de distance…) : la banque active devient $h_\\text{préc}$ et le delta $\\Delta = h_\\text{cible} - h_\\text{préc}$ est calculé **une seule fois** ($N$ soustractions par canal) ;
-2. un compteur de paliers $k = 1\\dots8$ progresse toutes les 12 ms (384 échantillons à 32 kHz) et la banque active est réécrite $h \\leftarrow h_\\text{préc} + \\alpha_k \\cdot \\Delta$ avec $\\alpha_k = \\tfrac{1}{2}(1 - \\cos \\pi k / 8)$ : **1 MAC + 1 addition par coefficient rafraîchi**, $\\alpha_k$ venant d'une ROM de 8 valeurs (pas de CORDIC ni de table de cosinus complète) ;
-3. au palier 8, la banque cible **exacte** est recopiée : l'état final est identique au golden model du CSV (étape 7 inchangée) ;
-4. nouvelle cible en cours de fondu : $\\Delta$ est recalculé depuis la banque courante — l'équivalent exact de la reprise « dernier état écrit » du module Web.
+1. à l'arrivée d'un nouveau noyau $h_\text{cible}$ (pas de rotation, changement de distance…), la banque cible est **chargée coefficient par coefficient** : un mot par accès mémoire, à n'importe quel rythme — le FIR continue de lire la banque active, le chemin audio n'est jamais touché ;
+2. à chaque bloc audio (le quantum de rendu Web de 128 échantillons ; l'interruption DSP/FPGA de 64–128 échantillons joue le même rôle), la banque active avance d'un pas : $h \leftarrow h + (h_\text{cible} - h)/r$, le compteur $r$ décrémentant de $P$ à 1 — **1 soustraction + 1 MAC par coefficient et par bloc**, l'inverse $1/r$ venant d'une petite ROM de $P$ mots ; $P$ se règle à la cadence de mise à jour : 32 blocs ≈ 85 ms à 48 kHz ; à 32 kHz (bloc de 4 ms), prendre $P = 16$ (64 ms) pour rester sous un pas de rotation de 100 ms ;
+3. au pas $r = 1$, la banque cible **exacte** est recopiée : convergence en exactement $P$ blocs, l'état final est identique au golden model du CSV (étape 7 inchangée) — le plus grand saut de la transition est le **premier** pas, $1/P$ du saut total (≈ −30 dB pour $P = 32$, contre le saut entier d'une bascule de `conv.buffer`) ;
+4. nouvelle cible en cours de fondu : la banque cible est simplement réécrite, la convergence repart **de l'état courant de la banque active** (reprise exacte du module Web) ;
+5. la convolution étant linéaire en $h$ et l'historique d'entrée étant conservé, le fondu de coefficients égale un **fondu croisé de signaux** : continuité mathématique, aucune réinitialisation d'état — le défaut du `ConvolverNode` (chaque affectation de `conv.buffer` reconstruit le moteur interne) ne peut pas se produire ici.
 
-**DSP logiciel (§4.1, interruption de bloc existante).** Un rafraîchissement complet des 6 canaux = $192 \\times 6 = 1\\,152$ MAC ; à 83 rafraîchissements/s (un par palier de 12 ms) : **≈ 96 kMAC/s, soit 0,26 % du budget de convolution (36,9 MMAC/s)** — imbriquable dans l'interruption audio sans déplacer un seul cycle du FIR. Mémoire : deux banques supplémentaires ($h_\\text{préc}$ et $\\Delta$) = $2 \\times 1\\,152 \\times 2$ octets = **4,6 ko en float16** (18,4 ko en float32). Aucune latence en régime permanent : aucun rafraîchissement n'a lieu hors transition.
+**DSP logiciel (§4.1, interruption de bloc existante).** Un pas de fondu des 6 canaux = $192 \times 6 = 1\,152$ (soustraction + MAC) par bloc de 128 échantillons ; à 250 blocs/s (32 kHz) : **≈ 288 kMAC/s, soit 0,8 % du budget de convolution (36,9 MMAC/s)** — imbriquable dans l'interruption sans déplacer un cycle du FIR, et **uniquement pendant les transitions** (aucun rafraîchissement en régime permanent). Mémoire : **une seule banque supplémentaire** (la cible) = $1\,152 \times 2$ octets = **2,3 ko en float16** (9,2 ko en float32) — la loi convergeant depuis la banque active elle-même, ni banque « précédent » ni delta ne sont nécessaires (c'est l'amélioration du schéma V4.5, qui en demandait deux).
 
-**FPGA (§4.2a, moteur FIR à 50 MHz).** Le moteur FIR du §4 consomme 1 152 cycles sur les 1 562 disponibles par période d'échantillon (31,25 µs) : les cycles libres suffisent — 1 152 coefficients répartis sur les 384 périodes entre deux paliers = **3 MAC/période dans les cycles libres, donc aucune tranche DSP supplémentaire** ; en variante prudente, une **demi-tranche DSP48** dédiée (multiplicieur 18 × 18 + additionneur 48 bits) fond la banque en autonomie. Mémoire : les deux banques de fondu (4,6 kb en configuration 32 kHz / 192 coefs) **tiennent dans le même bloc BRAM 18 kb que les noyaux** (2 304 octets) : **zéro BRAM supplémentaire** ; en configuration pleine ($N = 767$, 16 bits), les banques valent $2 \\times 9\\,2$ kb : **un bloc BRAM 18 kb de plus**. Logique : compteur de paliers (3 bits), ROM du demi-cosinus (8 mots), séquenceur de rafraîchissement : **≈ 50–100 LUT/FF**, négligeable. Le ping-pong du §4.2 reste en place : le fondu écrit la banque inactive, basculée au bloc suivant — l'ordre de bit exact du golden model CSV est préservé puisque le fondu converge vers la banque cible exacte au palier 8.
+**FPGA (§4.2a, moteur FIR à 50 MHz).** Un pas de fondu consomme 1 152 cycles par bloc de 4 ms : **moins de 0,3 % des cycles** — le séquenceur de fondu partage les creux du moteur FIR, **aucune tranche DSP supplémentaire** ; en variante prudente, un soustracteur-additionneur 16 bits et un multiplicateur 18 × 18 dédiés (une demi-tranche DSP48) font le fondu en autonomie. Mémoire : la banque cible (2,3 ko en configuration 32 kHz / 192 coefs) **tient dans le même bloc BRAM 18 kb que les banques actives** (2 304 octets) : **zéro BRAM supplémentaire** ; en configuration pleine ($N = 767$, 16 bits), 9,2 ko : **un demi-bloc BRAM 18 kb de plus**. Logique : compteur de blocs restants (5 bits pour $P = 32$), ROM des inverses $1/r$ (32 mots), séquenceur : **≈ 50–100 LUT/FF**, négligeable. L'ordre de bit exact du golden model CSV est préservé : le dernier pas recopie la banque cible exacte, et les coefficients intermédiaires vivent sur la même grille float16 — le moteur Web quantifie ses paliers exactement comme la BRAM le fera.
 
-**Bilan du surcoût par rapport à la convolution seule :** < 1 % de charge MAC ; zéro BRAM (32 kHz / 192 coefs) à un bloc BRAM 18 kb (N = 767) ; ≈ 50–100 LUT/FF ; zéro à une demi-tranche DSP. Comme la case du module Web, le fondu est **débrayable par source** : court-circuiter le rafraîchissement (recopie directe de la banque cible) restaure exactement le comportement sans lissage.
+**Bilan du surcoût par rapport à la convolution seule :** < 1 % de charge MAC, et seulement pendant les transitions ; zéro BRAM (32 kHz / 192 coefs) à un demi-bloc 18 kb ($N = 767$) ; ≈ 50–100 LUT/FF ; zéro à une demi-tranche DSP. Comme la case du module Web, le fondu est **débrayable par source** : $r = 1$ (recopie directe de la banque cible au prochain bloc) restaure exactement le comportement sans fondu.
 
 ### 4.3 Ordre de grandeur comparatif
 
@@ -266,7 +267,7 @@ L'équivalent embarqué du module V4.5 (§3.1) remplace les 8 réécritures de `
 | Arithmétique | float32 (FFT partitionnée) | float32 SIMD | fixe Q1.31, acc. 48 bits |
 | Charge (3 src., N=767) | native navigateur | ~221 MMAC/s ≈ 40 % d'un cœur 600 MHz | 6 tranches DSP @ ~400 MHz |
 | Latence de convolution | ~1 quantum (2,7 ms) + file | 1 bloc (0,3–10 ms) | quelques cycles (< 1 µs) |
-| Changement de noyau | à chaud, fondu 8 × 12 ms (V4.5, §3.1) | ping-pong + fondu 8 paliers (§4.4) | ping-pong + fondu 8 paliers (§4.4) |
+| Changement de noyau | à chaud, fondu 32 blocs ≈ 85 ms (V4.6, §3.1) | banc cible + fondu par blocs (§4.4) | banc cible + fondu par blocs (§4.4) |
 | Déterminisme | non (planification navigateur) | temps réel mou | strict (cycles fixes) |
 
 ---
@@ -286,4 +287,5 @@ L'équivalent embarqué du module V4.5 (§3.1) remplace les 8 réécritures de `
 
 ---
 
-*L'émulateur applique ce traitement dans `SOFA_Emulator.html` (fonctions `getHRIR`/étape 1 puis `traiterHRIR`/étapes 2–7, `hrirBuffer`, `startGraph`, `applyHRIR`), chaque ligne de script commentée en français. La chaîne en 7 étapes est partagée par la lecture, l'export WAV et l'export CSV. Le CSV hexadécimal exporté (float32/float16, longueur tronquée ou complète) constitue un vecteur de test « golden model » pour toute réalisation DSP/FPGA.*
+*L'émulateur applique ce traitement dans `SOFA_Emulator.html` (fonctions `getHRIR`/étape 1 puis `traiterHRIR`/étapes 2–7, `hrirBuffer`, `startGraph`, `applyHRIR`, `installerNoyau` et le processeur `noyau-fir`), chaque ligne de script commentée en français. La chaîne en 7 étapes est partagée par la lecture, l'export WAV et l'export CSV. Le CSV hexadécimal exporté (float32/float16, longueur tronquée ou complète) constitue un vecteur de test « golden model » pour toute réalisation DSP/FPGA — le moteur de lecture V4.6 étant déjà la transcription exacte de la cible.*
+
