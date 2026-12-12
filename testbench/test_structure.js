@@ -1,7 +1,7 @@
 "use strict";
 /* Campagne de structure du fichier PUBLIÉ ../SOFA_Emulator.html (garde-fous de publication). */
 /* Vérifie : syntaxe compilable du script, 7 blocs d'étape, absence d'identifiants dupliqués, */
-/* présence des cases et curseurs attendus, ordre case de rotation → case de lissage dans les blocs source, */
+/* présence des cases et curseurs attendus, ordre case de rotation → case de fondu dans les blocs source, */
 /* un commentaire français sur CHAQUE ligne de script (tolérances documentées), et le numéro de version. */
 
 const E=(typeof require==="function"&&typeof module!=="undefined")?require("./extraire_script.js"):globalThis.__EXTRAIRE__; // chargement de la bibliothèque d'extraction (Node ou bac à sable)
@@ -29,12 +29,12 @@ function run(){ // exécute tous les cas de test et renvoie le rapport
   verif("aucun identifiant dupliqué dans le fichier", ids.length, uniques.size); // chaque gabarit de bloc source n'apparaît qu'une fois, les autres ids sont uniques
   const requis=["interp","flip","spat","eqdf","dist","kombre","srSel","rsq","npts","gdist","prec","id=\"rot${i}\"","id=\"liss${i}\"","id=\"az${i}\"","id=\"el${i}\"","id=\"gain${i}\""]; // cases et curseurs attendus dans le fichier publié
   const absents=requis.filter(id=>!html.includes(id)); // liste des contrôles manquants
-  verif("présence des cases et curseurs attendus (égalisation 2a, lissage V4.5, rotation, 7 étapes)", true, absents.length===0); // strictement tous les contrôles doivent exister dans le fichier publié
-  // ---- 4. ordre des cases dans les blocs source : rotation puis lissage dessous ----
+  verif("présence des cases et curseurs attendus (égalisation 2a, fondu V4.6, rotation, 7 étapes)", true, absents.length===0); // strictement tous les contrôles doivent exister dans le fichier publié
+  // ---- 4. ordre des cases dans les blocs source : rotation puis fondu dessous ----
   const iRot=html.indexOf("id=\"rot${i}\""); // position de la case de rotation automatique dans le gabarit
-  const iLiss=html.indexOf("id=\"liss${i}\""); // position de la case de lissage dans le même gabarit
-  verif("case de lissage placée APRÈS la case de rotation automatique (blocs source)", true, iRot>=0 && iLiss>iRot); // « en dessous de rotation automatique » : ordre du gabarit
-  verif("case de lissage cochée par défaut (module anti-craquements actif au chargement)", true, /id="liss\$\{i\}" checked/.test(html)); // le lissage est actif par défaut dans le gabarit des 3 sources
+  const iLiss=html.indexOf("id=\"liss${i}\""); // position de la case de fondu dans le même gabarit
+  verif("case de fondu placée APRÈS la case de rotation automatique (blocs source)", true, iRot>=0 && iLiss>iRot); // « en dessous de rotation automatique » : ordre du gabarit
+  verif("case de fondu cochée par défaut (module anti-craquements actif au chargement)", true, /id="liss\$\{i\}" checked/.test(html)); // le fondu est actif par défaut dans le gabarit des 3 sources
   // ---- 5. un commentaire français sur chaque ligne de script ----
   const lignes=js.split("\n"); // lignes du script
   const tolerance=/^\s*$|^\s*\}|^\s*\}\};|^\s*\];|^\s*"use strict";|^\s*\}\s*\)\s*;/; // tolérances historiques : lignes vides, accolades fermantes seules, "use strict";
@@ -46,9 +46,9 @@ function run(){ // exécute tous les cas de test et renvoie le rapport
   verif("nombre de lignes de script sans commentaire (tolérances documentées)", 0, sansCommentaire, 0); // contrainte permanente : un commentaire français par ligne de code
   // ---- 6. numéro de version affiché ----
   const version=(js.match(/const VERSION="([^"]*)"/)||[])[1]; // constante de version du script
-  verif("constante VERSION du script", "4.5", version); // la version publiée et le banc doivent être alignés
+  verif("constante VERSION du script", "4.6", version); // la version publiée et le banc doivent être alignés
   const passes=cas.filter(c=>c.ok).length; // nombre de vérifications réussies
-  return { test:"Structure du fichier publié (V4.5)", passes, echecs:cas.length-passes, mesures:{lignesScript:lignes.length, ids:ids.length, erreurSyntaxe}, cas }; // rapport complet avec mesures
+  return { test:"Structure du fichier publié (V4.6)", passes, echecs:cas.length-passes, mesures:{lignesScript:lignes.length, ids:ids.length, erreurSyntaxe}, cas }; // rapport complet avec mesures
 }
 
 if (typeof module!=="undefined" && module.exports) module.exports={run}; // export Node.js
