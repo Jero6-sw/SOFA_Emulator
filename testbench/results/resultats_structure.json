@@ -1,10 +1,10 @@
 {
-  "test": "Structure du fichier publié (V4.8)",
-  "passes": 10,
+  "test": "Structure du fichier publié (V4.9)",
+  "passes": 12,
   "echecs": 0,
   "mesures": {
-    "lignesScript": 1041,
-    "ids": 43,
+    "lignesScript": 1050,
+    "ids": 44,
     "erreurSyntaxe": ""
   },
   "cas": [
@@ -22,8 +22,8 @@
     },
     {
       "nom": "aucun identifiant dupliqué dans le fichier",
-      "attendu": 43,
-      "obtenu": 43,
+      "attendu": 44,
+      "obtenu": 44,
       "ok": true
     },
     {
@@ -40,6 +40,18 @@
     },
     {
       "nom": "bouton « Position aléatoire » grisé pendant la rotation automatique (logique de refreshButtons)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "bloc Compatibilités présent APRÈS les Notes",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "indicateur du moteur de rendu (FIR maison / ConvolverNode) présent dans le module 4",
       "attendu": true,
       "obtenu": true,
       "ok": true
@@ -64,8 +76,8 @@
     },
     {
       "nom": "constante VERSION du script",
-      "attendu": "4.8",
-      "obtenu": "4.8",
+      "attendu": "4.9",
+      "obtenu": "4.9",
       "ok": true
     }
   ]
