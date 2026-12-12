@@ -1,10 +1,10 @@
 {
-  "test": "Structure du fichier publié (V4.7)",
-  "passes": 8,
+  "test": "Structure du fichier publié (V4.8)",
+  "passes": 10,
   "echecs": 0,
   "mesures": {
-    "lignesScript": 1034,
-    "ids": 42,
+    "lignesScript": 1041,
+    "ids": 43,
     "erreurSyntaxe": ""
   },
   "cas": [
@@ -22,12 +22,24 @@
     },
     {
       "nom": "aucun identifiant dupliqué dans le fichier",
-      "attendu": 42,
-      "obtenu": 42,
+      "attendu": 43,
+      "obtenu": 43,
       "ok": true
     },
     {
-      "nom": "présence des cases et curseurs attendus (égalisation 2a, fondu V4.6, rotation, 7 étapes)",
+      "nom": "présence des cases, curseurs et boutons attendus (égalisation 2a, fondu V4.6, rotation, aléatoire V4.8, 7 étapes)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "bouton « Position aléatoire » (V4.8) désactivé au chargement dans le gabarit des blocs source",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "bouton « Position aléatoire » grisé pendant la rotation automatique (logique de refreshButtons)",
       "attendu": true,
       "obtenu": true,
       "ok": true
@@ -52,8 +64,8 @@
     },
     {
       "nom": "constante VERSION du script",
-      "attendu": "4.7",
-      "obtenu": "4.7",
+      "attendu": "4.8",
+      "obtenu": "4.8",
       "ok": true
     }
   ]
