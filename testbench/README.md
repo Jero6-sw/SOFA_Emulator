@@ -1,4 +1,4 @@
-# Testbench — SOFA_Emulator v4.6
+# Testbench — SOFA_Emulator v4.8
 
 Banc d'essai de [SOFA_Emulator.html](../SOFA_Emulator.html), organisé en **trois générations de campagnes** :
 
@@ -6,7 +6,7 @@ Banc d'essai de [SOFA_Emulator.html](../SOFA_Emulator.html), organisé en **troi
 - **Génération 2 (V4.4, 12/12/2026)** — campagnes de la chaîne des 7 étapes, de l'égalisation en champ diffus et de la structure du fichier, **extraites à la volée du script publié** : elles testent toujours l'état réel du dépôt, aucune copie manuelle à maintenir ;
 - **Génération 3 (V4.6/V4.7, 12/12/2026)** — campagne du **moteur de convolution FIR maison** (AudioWorklet `noyau-fir`, miroir de la cible DSP/FPGA) : le processeur est extrait du gabarit `CODE_NOYAU_FIR` et piloté **bloc par bloc** dans une machine virtuelle (stubs `AudioWorkletProcessor` et `registerProcessor`), côté worklet et côté thread principal ; depuis la V4.7, vérifie aussi le **réenregistrement du processeur sur un contexte audio recréé** (le sélecteur de fréquence d'échantillonnage recrée le contexte : l'ancienne promesse d'enregistrement, périmée, laissait la lecture morte).
 
-Au total : **156 vérifications actives, 0 échec** (102 génération 1 + 30 génération 2 + 24 génération 3). S'y ajoute la campagne V4.5 du lissage, **archivée** (19 vérifications) : le module de lissage à paliers qu'elle testait a été remplacé par le moteur FIR maison en V4.6, elle ne s'exécute plus contre le fichier courant.
+Au total : **158 vérifications actives, 0 échec** (102 génération 1 + 32 génération 2 + 24 génération 3). S'y ajoute la campagne V4.5 du lissage, **archivée** (19 vérifications) : le module de lissage à paliers qu'elle testait a été remplacé par le moteur FIR maison en V4.6, elle ne s'exécute plus contre le fichier courant.
 
 ## Contenu
 
@@ -16,7 +16,7 @@ Au total : **156 vérifications actives, 0 échec** (102 génération 1 + 30 gé
 | `test_chaine_coefficients.js` | 2 | Non-régression de la chaîne des 7 étapes : énergies aux distances de référence, gain 1/r neutralisé, troncature, longueurs 767/557, point neutre V4.2, égalisation neutre, float16 (12 vérifications) |
 | `test_eq_champ_diffus.js` | 2 | Égalisation en champ diffus (V4.4) : invariant eq·D = 1 bin à bin, mapping `earSwap`, garde-fou des bins vides, shelf de test (énergie, ITD, grave) (10 vérifications) |
 | `test_moteur_fir.js` | 3 | Moteur de convolution FIR maison (V4.6/V4.7) : extraction du gabarit `CODE_NOYAU_FIR`, premier noyau direct, loi de convergence `act + (cib − act)/restant` en P blocs exactement, premier pas 1/32 du saut, reprise depuis l'état courant, quantification float16 bit à bit, continuité inter-blocs (retard > 128), changement de longueur, case décochée, arrêt, message d'installation côté page, repli ConvolverNode et **réenregistrement du processeur par contexte audio (correction V4.7)** (24 vérifications) |
-| `test_structure.js` | 2 | Structure du fichier publié : syntaxe, 7 étapes, identifiants sans doublon, cases attendues, ordre rotation → fondu, commentaire par ligne (worklet compris), VERSION (8 vérifications) |
+| `test_structure.js` | 2 | Structure du fichier publié : syntaxe, 7 étapes, identifiants sans doublon, cases attendues, bouton « Position aléatoire » V4.8 (présence, grisage pendant la rotation), ordre rotation → fondu, commentaire par ligne (worklet compris), VERSION (10 vérifications) |
 | `test_lissage_coefficients.js` | 2 | **Archivée (V4.5)** — lissage temporel des coefficients par paliers de 12 ms : s'applique au module V4.5, remplacé par le moteur FIR maison en V4.6 (19 vérifications, ne pas exécuter contre le fichier courant) |
 | `app_fonctions.js` | 1 | Bibliothèque figée des algorithmes V2.0 (parseur NetCDF-3, extraction SOFA, HRIR, rééchantillonnage sinc/linéaire, codage float16/32), sans dépendance au DOM |
 | `gen_sofa_synthetique.js` | 1 | Générateur d'un fichier SOFA synthétique (NetCDF-3 classic v1 + 64-bit offset v2) : 3 positions, impulsions de Dirac à ITD (±83,33 µs) et ILD (±6,02 dB) théoriques connus |
@@ -113,4 +113,4 @@ Les campagnes sont ainsi **déterministes** (aucun aléatoire, aucune horloge, a
 
 ### Reproductibilité
 
-Les trois générations sont **déterministes** : aucun aléatoire, aucune horloge, aucun accès réseau. Deux exécutions successives produisent des JSON identiques — les rapports archivés dans `results/` correspondent donc exactement aux scripts de cette version (V4.7, 12/12/2026).
+Les trois générations sont **déterministes** : aucun aléatoire, aucune horloge, aucun accès réseau. Deux exécutions successives produisent des JSON identiques — les rapports archivés dans `results/` correspondent donc exactement aux scripts de cette version (V4.8, 12/12/2026).
