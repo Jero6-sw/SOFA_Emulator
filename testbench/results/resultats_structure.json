@@ -1,9 +1,9 @@
 {
-  "test": "Structure du fichier publié (V4.5)",
+  "test": "Structure du fichier publié (V4.6)",
   "passes": 8,
   "echecs": 0,
   "mesures": {
-    "lignesScript": 956,
+    "lignesScript": 1030,
     "ids": 42,
     "erreurSyntaxe": ""
   },
@@ -27,19 +27,19 @@
       "ok": true
     },
     {
-      "nom": "présence des cases et curseurs attendus (égalisation 2a, lissage V4.5, rotation, 7 étapes)",
+      "nom": "présence des cases et curseurs attendus (égalisation 2a, fondu V4.6, rotation, 7 étapes)",
       "attendu": true,
       "obtenu": true,
       "ok": true
     },
     {
-      "nom": "case de lissage placée APRÈS la case de rotation automatique (blocs source)",
+      "nom": "case de fondu placée APRÈS la case de rotation automatique (blocs source)",
       "attendu": true,
       "obtenu": true,
       "ok": true
     },
     {
-      "nom": "case de lissage cochée par défaut (module anti-craquements actif au chargement)",
+      "nom": "case de fondu cochée par défaut (module anti-craquements actif au chargement)",
       "attendu": true,
       "obtenu": true,
       "ok": true
@@ -52,8 +52,8 @@
     },
     {
       "nom": "constante VERSION du script",
-      "attendu": "4.5",
-      "obtenu": "4.5",
+      "attendu": "4.6",
+      "obtenu": "4.6",
       "ok": true
     }
   ]
