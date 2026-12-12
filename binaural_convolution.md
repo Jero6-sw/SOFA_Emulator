@@ -1,6 +1,6 @@
 # Convolution binaurale — principe, traitement mathématique et implémentations
 
-**SOFA_Emulator v3.9** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v4.0** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
 Ce document détaille la convolution binaurale telle qu'utilisée par l'émulateur : principe physique et mathématique, synoptique général du traitement, implémentation en **JavaScript/Web Audio** (celle du fichier `SOFA_Emulator.html`), et volet **DSP/FPGA** pour une éventuelle réalisation matérielle.
 
@@ -34,7 +34,7 @@ La HRIR dépend de la position de la source $(\theta, \varphi, r)$. Une base HRT
 
 $$h(\theta,\varphi) = \sum_{i \in \{\text{3 plus proches}\}} w_i\, h_i \qquad w_i = \frac{1/(d_i + \varepsilon)}{\sum_j 1/(d_j + \varepsilon)}$$
 
-2. applique le **modèle de proximité paramétrique** (voir [modele_parametrique_de_proximite.md](modele_parametrique_de_proximite.md)) : filtres de proximité des graves $s_L, s_R$ intégrés à la HRIR par prétraitement, et gain de distance $g$ :
+2. applique le **modèle de proximité paramétrique** (voir [modele_parametrique_de_proximite.md](modele_parametrique_de_proximite.md)) : filtres de proximité des graves $s_L, s_R$ intégrés à la HRIR par prétraitement à phase nulle (V4.0), et gain de distance $g$ :
 
 $$h^{\text{prétraité}}_{L/R} = h_{L/R} * s_{L/R}, \qquad y_{L/R} = g \cdot (x * h^{\text{prétraité}}_{L/R})$$
 
