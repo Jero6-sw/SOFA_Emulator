@@ -100,8 +100,10 @@
       <div class="stats" style="margin-top:6px">Spatialisation activée&nbsp;: chaque son mono est convolué par ses HRIR (chaîne des 7 étapes). Décochée&nbsp;: noyau identité (Dirac à n&nbsp;=&nbsp;0 sur les deux oreilles), chaque son est envoyé direct sur les deux casques — les réglages des étapes 2 à 7 sont sans effet à l'écoute et l'export CSV est désactivé (les coefficients ne jouent pas) — référence de niveau pour comparer au player (l'export WAV suit l'état de la case).</div>
       </div>
       <div class="etape">
-      <label class="row" style="margin-top:12px"><b>Étape 2 · Prétraitement de proximité</b></label>
-      <div class="stats" style="margin-top:6px">Filtres de proximité des graves à 350 Hz (sphère rigide, Duda &amp; Martens 1998) intégrés aux coefficients par prétraitement — appliqués à phase nulle (module seul : aucune distorsion de l'ITD) — pilotés par le curseur de distance ci-dessous, exprimé en pourcentage de la distance de mesure (100&nbsp;% = distance de mesure de la HRTF&nbsp;: aucune correction, point neutre&nbsp;; bornes à ±15&nbsp;dB) ; le coefficient d'ombre K règle l'amplification de l'ILD de graves (1 = géométrie pure, 2–2,5 = données de Brungart, défaut 1,5).</div>
+      <label class="row" style="margin-top:12px"><b>Étape 2 · Prétraitement — 2a égalisation en champ diffus + 2b filtres de proximité</b></label>
+      <div class="check" style="margin-top:8px"><input type="checkbox" id="eqdf" checked disabled><label for="eqdf">Égalisation en champ diffus (2a)</label></div>
+      <div class="stats" style="margin-top:6px">2a — Égalisation en champ diffus&nbsp;: retire le timbre moyen du fichier (moyenne énergétique des modules sur toutes les positions, calculée au chargement, module seul à phase nulle&nbsp;: ITD intact, écarts directionnels conservés).</div>
+      <div class="stats" style="margin-top:6px">2b — Filtres de proximité des graves à 350 Hz (sphère rigide, Duda &amp; Martens 1998) intégrés aux coefficients par prétraitement — appliqués à phase nulle (module seul : aucune distorsion de l'ITD) — pilotés par le curseur de distance ci-dessous, exprimé en pourcentage de la distance de mesure (100&nbsp;% = distance de mesure de la HRTF&nbsp;: aucune correction, point neutre&nbsp;; bornes à ±15&nbsp;dB) ; le coefficient d'ombre K règle l'amplification de l'ILD de graves (1 = géométrie pure, 2–2,5 = données de Brungart, défaut 1,5).</div>
       <label class="row" style="margin-top:8px">Distance de rendu (%) <span id="distV">100 %</span></label>
       <input type="range" id="dist" min="1" max="200" step="1" value="100" disabled>
       <label class="row" style="margin-top:8px">Coefficient d'ombre K <span id="kombreV">1.5</span></label>
@@ -167,7 +169,7 @@
         · Codage 16 bits&nbsp;: les coefficients sont quantifiés en demi-précision IEEE-754 avant convolution, export WAV et CSV (test d'écoute du codage).<br>
         · Distance de rendu&nbsp;: modèle paramétrique de proximité (sphère rigide, gain 1/r + filtres de proximité des graves à 350 Hz appliqués à phase nulle, Duda &amp; Martens 1998) intégré aux coefficients par prétraitement — réglée en pourcentage de la distance de mesure au curseur de l'étape 2 (1&nbsp;% à 200&nbsp;%, 100&nbsp;% = distance de mesure de la HRTF&nbsp;: point neutre exact, gain 1/r nul et filtres inactifs, décocher la case de l'étape 6 n'y change rien&nbsp;; 1&nbsp;% permettant de tester la dégradation en extrême proche, toutes les corrections restant bornées à ±15&nbsp;dB) — coefficient d'ombre K réglable au second curseur de l'étape 2 (défaut 1,5 ; 1 = géométrie pure, 2–2,5 = données de Brungart) — gain 1/r neutralisable par la case à cocher de l'étape 6 — actif en lecture, export WAV et export CSV.<br>
         · Analyse spectrale temps réel (module 4)&nbsp;: bargraph stéréo du mixage en sortie (30 Hz à 16 kHz, −80 à 0 dB, canal gauche en bleu et canal droit en orange) avec maxima glissants sur 3 s, bouton lecture/stop dupliqué sous le bargraph et métriques ITD / ILD de la source sélectionnée recalculées à 300 Hz et 1 kHz (signe + : avance ou niveau supérieur à l'oreille gauche) — purement visuelles, sans effet sur le son ni sur les exports.<br>
-        · Chaîne de traitement des coefficients en 7 étapes (acquisition, prétraitement, rééchantillonnage, troncature temporelle, normalisation d'énergie, gain de distance, quantification) — la normalisation est calculée sur la longueur finale vers une énergie de 2 (unitaire par oreille en moyenne), l'amplitude reste donc constante quel que soit le nombre d'échantillons et la sortie stéréo est au niveau de l'entrée mono envoyée direct sur les deux oreilles&nbsp;; identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.<br>
+        · Chaîne de traitement des coefficients en 7 étapes (acquisition, prétraitement 2a égalisation en champ diffus + 2b filtres de proximité, rééchantillonnage, troncature temporelle, normalisation d'énergie, gain de distance, quantification) — la normalisation est calculée sur la longueur finale vers une énergie de 2 (unitaire par oreille en moyenne), l'amplitude reste donc constante quel que soit le nombre d'échantillons et la sortie stéréo est au niveau de l'entrée mono envoyée direct sur les deux oreilles&nbsp;; identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.<br>
         · Niveau de sortie depuis la V4.3&nbsp;: gain maître du mixage à l'unité (plus de marge de saturation) et case « Activer la spatialisation » à l'étape 1 — décochée, chaque son mono est envoyé direct sur les deux oreilles (noyau identité, l'export WAV suit, l'export CSV est désactivé)&nbsp;: référence exacte du même fichier joué par un player, pour comparer à l'écoute.
       </div>
     </div>
@@ -175,7 +177,7 @@
 <script>
 "use strict";
 /* ================= Version affichée en haut à gauche ================= */
-const VERSION="4.3"; // numéro de version GitHub de SOFA_Emulator (V4.3 : sortie au niveau du mixage direct — normalisation à énergie 2, gain maître à l'unité, case d'activation de la spatialisation à l'étape 1)
+const VERSION="4.4"; // numéro de version GitHub de SOFA_Emulator (V4.4 : égalisation en champ diffus à l'étape 2a — module inverse de la moyenne énergétique des positions, case à cocher, calculée au chargement du SOFA)
 const DATE_VERSION="12/12/2026"; // date de publication de cette version
 document.getElementById("ver").innerHTML=`<b>SOFA_Emulator v${VERSION}</b> · ${DATE_VERSION} · SOFA_Emulator`; // badge fixe en haut à gauche
 
@@ -414,6 +416,7 @@ $("fileSofa").onchange=async e=>{ // chargement d'un fichier SOFA
   msg(""); // efface les erreurs précédentes
   try{ // parcours protégé
     sofa=parseSofa(await f.arrayBuffer()); // lit tout le fichier en ArrayBuffer puis le parse
+    calculerEqDiffus(); // étape 2a : calcule l'égalisation en champ diffus du fichier (moyenne des M positions, une seule fois par chargement)
     $("dropSofa").classList.add("ok"); // marque visuellement la zone comme chargée
     $("dropSofa").innerHTML=`Fichier SOFA chargé : <b>${f.name}</b>`; // affiche le nom du fichier
     $("npts").max=Math.max(16384, sofa.N); // le champ de troncature (étape 4) accepte au moins la longueur native du fichier
@@ -552,6 +555,10 @@ $("spat").onchange=()=>{ // activation de la spatialisation (étape 1) : case à
   if(playing)applyHRIR(); // si lecture en cours : les noyaux basculent entre HRIR et Dirac identité sans couper le son
   updateStats(); // rafraîchit les informations (bouton CSV, métriques, état de la chaîne)
 };
+$("eqdf").onchange=()=>{ // égalisation en champ diffus (étape 2a) : case à cocher pour retirer ou garder le timbre moyen du fichier
+  if(playing)applyHRIR(); // si lecture en cours : les noyaux sont recalculés avec ou sans l'égalisation sans couper le son
+  updateStats(); // rafraîchit les informations (état 2a, métriques, en-tête CSV)
+};
 $("npts").oninput=()=>{ // échantillons par position : troncature temporelle (étape 4) pilotée par l'utilisateur
   const p=+($("npts").value)||0; // paramètre : 0 ou champ vide/invalide = pas de troncature (complet)
   $("nptsV").textContent = p>0 ? p+" échantillons" : "complet"; // étiquette du champ
@@ -570,8 +577,9 @@ function updateStats(){ // met à jour le panneau du module Rendu : .sofa initia
   const s=[`Sortie : ${srOut} Hz · ${nFin} échantillons par position (${sofa.N} dans le .sofa → ${nCook} prétraités/rééchantillonnés${p>0 && nFin<nCook ? " → "+nFin+" tronqués (étape 4)" : " (complets)"})`, // ligne 1 : caractéristiques finales de la chaîne en 7 étapes
            `Coefficients : ${use16()?"float16 (demi-précision IEEE-754)":"float32 (IEEE-754)"}`, // ligne 2 : codage des coefficients choisi (étape 7)
            `Spatialisation : ${$("spat").checked?"active (chaîne des 7 étapes appliquée aux HRIR, sortie au niveau du mixage direct depuis la normalisation à énergie 2 de la V4.3)":"désactivée (mixage direct du mono sur les deux oreilles, étapes 2 à 7 sans effet à l'écoute)"}`, // ligne 3 : état de la case de spatialisation de l'étape 1 (bypass ou convolution)
-           `Distance de rendu : ${$("dist").value} % (modèle : gain 1/r + filtres de proximité des graves ${FREQ_PROX} Hz à phase nulle, K = ${K_OMBRE.toFixed(1)}${$("gdist").checked?"":" ; gain 1/r neutralisé"})`, // ligne 4 : distance en pourcentage (curseur de l'étape 2), coefficient d'ombre et état du gain de distance (étape 6)
-           `Troncature : ${p>0 ? p+" échantillons par position (fondu de sortie en demi-cosinus)" : "désactivée (coefficients complets)"}`]; // ligne 5 : troncature temporelle (étape 4)
+           `Égalisation en champ diffus : ${$("eqdf").checked?"active (2a : module inverse de la moyenne énergétique des "+sofa.M+" positions du fichier, timbre moyen retiré, écarts directionnels conservés)":"inactive (timbre natif du fichier conservé)"}`, // ligne 4 : état de l'égalisation en champ diffus (étape 2a)
+           `Distance de rendu : ${$("dist").value} % (modèle : gain 1/r + filtres de proximité des graves ${FREQ_PROX} Hz à phase nulle, K = ${K_OMBRE.toFixed(1)}${$("gdist").checked?"":" ; gain 1/r neutralisé"})`, // ligne 5 : distance en pourcentage (curseur de l'étape 2b), coefficient d'ombre et état du gain de distance (étape 6)
+           `Troncature : ${p>0 ? p+" échantillons par position (fondu de sortie en demi-cosinus)" : "désactivée (coefficients complets)"}`]; // ligne 6 : troncature temporelle (étape 4)
   let any=false; // au moins une source chargée ?
   for(let i=0;i<3;i++){ // pour chaque source
     if(!sources[i].loaded) continue; // non chargée : ignorée
@@ -729,8 +737,32 @@ function pretraiterProximite(Lbuf, Rbuf, azDeg, elDeg, r, sr){ // applique les c
   let M=1024; while(M<Lbuf.length+2*L_PROX-1) M*=2; // taille de FFT : puissance de 2 ≥ N + 2 queues (l'enroulement circulaire reste hors de la fenêtre utile)
   const mL=moduleProximite(biquadProximite(c.cL, FREQ_PROX, sr), M, sr); // module du shelf de proximité de l'oreille gauche
   const mR=moduleProximite(biquadProximite(c.cR, FREQ_PROX, sr), M, sr); // module du shelf de proximité de l'oreille droite
+  if($("eqdf").checked && sofa.eqL && M===sofa.eqM){ // ÉTAPE 2a — égalisation en champ diffus : composée avec le shelf dans la MÊME FFT (une seule transformée pour les deux volets 2a + 2b)
+    for(let k=0;k<=M/2;k++){ mL[k]*=sofa.eqL[k]; mR[k]*=sofa.eqR[k]; } // composition des modules : |H| = (1/D) × |shelf| — la phase reste nulle et l'ITD intact
+  }
   const longSortie=Lbuf.length+L_PROX-1; // même longueur de queue que la convolution des versions précédentes (le reste de la chaîne est inchangé)
   return { L:phaseNulleCanal(Lbuf, mL, M, longSortie), R:phaseNulleCanal(Rbuf, mR, M, longSortie), g:Math.pow(10, c.gain/20) }; // canaux corrigés sans décalage de phase + gain 1/r séparé
+}
+function calculerEqDiffus(){ // étape 2a : calcule l'égalisation en champ diffus du fichier chargé — moyenne énergétique des modules sur toutes les positions, inversée, mémorisée par oreille
+  let M=1024; while(M<sofa.N+2*L_PROX-1) M*=2; // même taille de FFT que le prétraitement de l'étape 2 : les bins coïncideront exactement (sofa.eqM en garde la trace)
+  const accL=new Float64Array(M/2+1), accR=new Float64Array(M/2+1); // accumulateurs d'énergie spectrale par bin, une par oreille
+  const re=new Float64Array(M), im=new Float64Array(M); // tampons de FFT réutilisés pour chaque mesure et chaque oreille
+  const offL=sofa.earSwap?sofa.N:0, offR=sofa.earSwap?0:sofa.N; // décalages des oreilles dans le tableau plat (même logique d'échange que getHRIR)
+  for(let m=0;m<sofa.M;m++){ // pour chaque position mesurée du fichier
+    const base=m*sofa.R*sofa.N; // offset de la mesure m dans le tableau HRIR plat [M][R][N]
+    for(const [off,acc] of [[offL,accL],[offR,accR]]){ // une FFT par oreille de la mesure courante
+      re.fill(0); im.fill(0); // remise à zéro des tampons spectraux
+      for(let n=0;n<sofa.N;n++) re[n]=sofa.hrir[base+off+n]; // canal de l'oreille paddé de zéros jusqu'à M
+      fftTab(re,im,false); // spectre du canal (taille M, identique au prétraitement)
+      for(let k=0;k<=M/2;k++) acc[k]+=re[k]*re[k]+im[k]*im[k]; // énergie du bin k accumulée sur les positions (module au carré)
+    }
+  }
+  const eqL=new Float64Array(M/2+1), eqR=new Float64Array(M/2+1); // modules d'égalisation 1/D par bin pour chaque oreille
+  for(let k=0;k<=M/2;k++){ // pour chaque bin de 0 Hz à Nyquist
+    const dL=Math.sqrt(accL[k]/sofa.M), dR=Math.sqrt(accR[k]/sofa.M); // module moyen en champ diffus D(k) de chaque oreille (moyenne RMS sur les positions)
+    eqL[k]=dL>1e-12?1/dL:1; eqR[k]=dR>1e-12?1/dR:1; // inverse du module (garde-fou : bin vide → aucune correction)
+  }
+  sofa.eqL=eqL; sofa.eqR=eqR; sofa.eqM=M; // mémorisation dans l'objet du fichier : calcul unique au chargement, la case de l'étape 2 décide de l'application
 }
 
 /* ================= Chaîne de traitement des coefficients : 7 étapes séquentielles ================= */
@@ -877,6 +909,7 @@ $("csv").onclick=()=>{ // bouton d'export CSV complet
     "# coordonnees: azimut/élévation en degres, convention SOFA (azimut antihoraire, 90=gauche)", // convention des coordonnées
     "# canaux: recepteur 1 = "+(sofa.earSwap?"droite (fichier inverse)":"gauche")+", recepteur 2 = "+(sofa.earSwap?"gauche":"droite"), // ordre réel des oreilles
     "# distance de rendu: "+$("dist").value+" % (modele de proximite parametrique: gain 1/r + filtres de proximite graves "+FREQ_PROX+" Hz, sphere rigide, Duda & Martens 1998"+($("gdist").checked?"":", gain 1/r neutralise")+")", // distance en pourcentage, état du gain et modèle de proximité appliqués à toutes les lignes
+    "# egalisation en champ diffus: "+($("eqdf").checked?"active (etape 2a : module inverse de la moyenne energetique des "+sofa.M+" positions du fichier)":"desactivee (timbre natif du fichier)"), // état de l'égalisation en champ diffus (étape 2a) dans les métadonnées de l'export
     "# troncature: "+(((+$("npts").value)||0)>0 ? (+$("npts").value)+" echantillons par position (fondu de sortie en demi-cosinus, "+FEN_TRONC+" echantillons max)" : "desactivee (coefficients complets)"), // étape 4 : troncature temporelle appliquée à toutes les lignes
     "m,azimut_deg,elevation_deg,"+cols.join(","), // ligne d'en-tête des colonnes : indice, azimut, élévation, puis L0..Ln et R0..Rn
   ];
@@ -939,7 +972,7 @@ $("export").onclick=async ()=>{ // bouton d'export du rendu spatialisé
 };
 function refreshButtons(){ // active/désactive les boutons selon l'état
   const ok=sofa && sources.some(s=>s.loaded); // lecture et export WAV : SOFA + au moins une source
-  $("play").disabled=!ok; $("play2").disabled=!ok; $("export").disabled=!ok; $("dist").disabled=!sofa; $("kombre").disabled=!sofa; $("gdist").disabled=!sofa; $("npts").disabled=!sofa; $("spat").disabled=!sofa; // lecture (les deux boutons), WAV, distance, ombre K, gain de distance, troncature, spatialisation (SOFA requis)
+  $("play").disabled=!ok; $("play2").disabled=!ok; $("export").disabled=!ok; $("dist").disabled=!sofa; $("kombre").disabled=!sofa; $("gdist").disabled=!sofa; $("npts").disabled=!sofa; $("spat").disabled=!sofa; $("eqdf").disabled=!sofa; // lecture (les deux boutons), WAV, distance, ombre K, gain de distance, troncature, spatialisation, égalisation champ diffus (SOFA requis)
   for(let i=0;i<3;i++) $("rot"+i).disabled=!(sofa && sources[i].loaded); // chaque case de rotation : SOFA + son de cette source
   $("csv").disabled=!sofa || !$("spat").checked; // l'export CSV nécessite le SOFA et la spatialisation active (les coefficients doivent être ceux qui jouent réellement)
 }
