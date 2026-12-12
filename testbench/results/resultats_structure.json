@@ -1,9 +1,9 @@
 {
-  "test": "Structure du fichier publié (V4.6)",
+  "test": "Structure du fichier publié (V4.7)",
   "passes": 8,
   "echecs": 0,
   "mesures": {
-    "lignesScript": 1030,
+    "lignesScript": 1034,
     "ids": 42,
     "erreurSyntaxe": ""
   },
@@ -52,8 +52,8 @@
     },
     {
       "nom": "constante VERSION du script",
-      "attendu": "4.6",
-      "obtenu": "4.6",
+      "attendu": "4.7",
+      "obtenu": "4.7",
       "ok": true
     }
   ]
