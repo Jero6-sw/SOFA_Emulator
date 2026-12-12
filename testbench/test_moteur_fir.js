@@ -5,7 +5,9 @@
 /* act→cible en P blocs exactement, reprise depuis l'état courant, quantification float16 des coefficients fondus, */
 /* continuité inter-blocs de l'historique (retard > 128 échantillons), bascule directe et message d'arrêt. */
 /* Côté thread principal : message complet d'installation via installerNoyau (bancs transférés, case de fondu) */
-/* et repli ConvolverNode. Le moteur testé est EXACTEMENT celui que publiera le fichier, miroir de la cible DSP/FPGA. */
+/* et repli ConvolverNode. Depuis la V4.7 : le processeur est réenregistré quand le sélecteur de fréquence recrée */
+/* le contexte audio (l'ancienne promesse d'enregistrement périmée laissait la lecture morte). */
+/* Le moteur testé est EXACTEMENT celui que publiera le fichier, miroir de la cible DSP/FPGA. */
 
 const E=(typeof require==="function"&&typeof module!=="undefined")?require("./extraire_script.js"):globalThis.__EXTRAIRE__; // chargement de la bibliothèque d'extraction (Node ou bac à sable)
 const fs=(typeof require==="function")?require("fs"):null; // module standard, accès au fichier publié
@@ -125,8 +127,22 @@ function run(){ // exécute tous les cas de test et renvoie le rapport
   fabriqueM([nodeConv,null,null],{audioWorklet:{addModule:async()=>{}}},$M,()=>true,URLM,class{},Float32Array,Math,console).installerNoyau(0,hr); // installation sur le nœud de repli
   verif("repli ConvolverNode : affectation directe du tampon stéréo", true, nodeConv.conv.buffer===hr.buf); // sans AudioWorklet, le comportement historique est conservé
   verif("durée du fondu (32 blocs de 128 échantillons) inférieure au pas de rotation de 100 ms", true, apiM.FIR_PALIERS*128/48000<0.1); // 85,3 ms : la transition se termine avant la cible suivante
+  // ---- J. réenregistrement du processeur sur un contexte recréé (correction V4.7 : sélecteur de fréquence en lecture) ----
+  let nbModules=0; // compteur d'enregistrements réellement tentés sur les contextes factices
+  const vmInit=new Function("ctx0","URL","Blob","console",
+    "let ctx=ctx0;\n"+ // le contexte audio est une VARIABLE du script publié, recréée par le sélecteur de fréquence
+    texteMod+"\n"+ // module tel que publié : état moteurFIR/moteurCtx partagé entre tous les appels
+    "return {initierMoteurFIR:initierMoteurFIR, setCtx:v=>{ctx=v;}};"); // API de pilotage : déclencher l'init et changer de contexte
+  const ctxA={audioWorklet:{addModule:async()=>{nbModules++;}}}; // premier contexte factice : chaque enregistrement incrémente le compteur
+  const ctxB={audioWorklet:{addModule:async()=>{nbModules++;}}}; // second contexte factice : celui que le sélecteur vient de recréer
+  const init=vmInit(ctxA,URLM,class{},console); // instanciation sur le premier contexte (URL d'objet et Blob factices)
+  init.initierMoteurFIR(); init.initierMoteurFIR(); // deux appels sur le MÊME contexte : la promesse d'enregistrement doit être partagée
+  verif("une seule tentative d'enregistrement par contexte (promesse partagée)", true, nbModules===1); // le second appel ne doit pas relancer addModule
+  init.setCtx(ctxB); // le sélecteur de fréquence recrée le contexte sous les pieds du module
+  init.initierMoteurFIR(); // relance de la lecture sur le NOUVEAU contexte
+  verif("contexte recréé : le processeur est réenregistré sur le nouveau contexte (correction V4.7)", true, nbModules===2); // sans correction, la promesse périmée laissait la lecture morte
   const passes=cas.filter(c=>c.ok).length; // nombre de vérifications réussies
-  return { test:"Moteur de convolution FIR maison (V4.6)", passes, echecs:cas.length-passes, cas }; // rapport complet
+  return { test:"Moteur de convolution FIR maison (V4.6/V4.7)", passes, echecs:cas.length-passes, cas }; // rapport complet
 }
 
 if (typeof module!=="undefined" && module.exports) module.exports={run}; // export Node.js
@@ -137,3 +153,4 @@ if (typeof require==="function" && require.main===module){ // si lancé directem
   fs.writeFileSync("results/resultats_moteur_fir.json", JSON.stringify(r,null,2)); // sauvegarde du rapport
   console.log(r.passes+" réussites / "+r.echecs+" échecs"); // résumé console
 }
+
