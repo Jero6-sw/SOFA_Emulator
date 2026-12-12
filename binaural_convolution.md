@@ -1,6 +1,6 @@
 # Convolution binaurale — principe, traitement mathématique et implémentations
 
-**SOFA_Emulator v4.2** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v4.3** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
 Ce document détaille la convolution binaurale telle qu'utilisée par l'émulateur : principe physique et mathématique, synoptique général du traitement, implémentation en **JavaScript/Web Audio** (celle du fichier `SOFA_Emulator.html`), et volet **DSP/FPGA** pour une éventuelle réalisation matérielle.
 
@@ -52,7 +52,7 @@ flowchart LR
     I --> C["② Prétraitement proximité<br/>filtres de graves à phase nulle<br/>(distance %, coefficient d'ombre K)"]
     C --> R["③ Rééchantillonnage<br/>(si fs différente)"]
     R --> T["④ Troncature + fondu<br/>(paramètre utilisateur)"]
-    T --> N["⑤ Normalisation<br/>énergie unitaire"]
+    T --> N["⑤ Normalisation<br/>énergie 2 (1/oreille)"]
     N --> G6["⑥ Gain 1/r<br/>(neutralisable)"]
     G6 --> Q["⑦ Quantification<br/>float16 / float32"]
     Q --> CL["Convolution gauche<br/>yL = x * hL"]
@@ -64,6 +64,8 @@ flowchart LR
     GS --> M["Mixage maître<br/>(3 sources A/B/C)"]
     M --> O["Sortie stéréo casque<br/>(yL, yR)"]
 ```
+
+**Bypass de spatialisation (V4.3).** La case « Activer la spatialisation » de l'étape 1 remplace le noyau de chaque convolveur par un Dirac stéréo à $n=0$ ($y_L = y_R = x$) : chaque source mono est mixée et envoyée direct sur les deux oreilles, sans convolution — même graphe audio, même gain de source et même mixage. L'export WAV suit l'état de la case ; l'export CSV est désactivé (les coefficients exportés doivent être ceux qui jouent réellement). C'est la référence de niveau exacte du même fichier joué par un player.
 
 ### 2.2 Complexité et voie rapide FFT
 
@@ -85,7 +87,7 @@ Avant la convolution temps réel, les coefficients subissent une chaîne de pré
 | 2 | **[Prétraitement proximité](modele_parametrique_de_proximite.md)** | module des filtres de proximité des graves appliqué **à phase nulle** par FFT (V4.0), noyau allongé de $L_{prox}-1$ ; pilotés par le curseur de distance et le coefficient d'ombre $K$ (V4.1, défaut 1,5), interface : étape 2 du module Rendu |
 | 3 | **Rééchantillonnage** (si besoin) | sinc fenêtré (Blackman, 65 taps) ou linéaire, vers la fréquence cible |
 | 4 | **Troncature temporelle** | nombre d'échantillons par position $p$ fixé par l'utilisateur (module Rendu) : fenêtre plate puis fondu de sortie en demi-cosinus sur $F = \min(16,\ N/4)$ échantillons ; aucun fenêtrage si $p$ atteint ou dépasse la longueur disponible |
-| 5 | **Normalisation d'énergie** | $h \leftarrow h / \sqrt{\sum (h_L^2 + h_R^2)}$, calculée sur la **longueur finale** (après troncature) : énergie unitaire quel que soit $p$, ILD préservé, amplitude constante |
+| 5 | **Normalisation d'énergie** | $h \leftarrow \sqrt{2}\, h / \sqrt{\sum (h_L^2 + h_R^2)}$, calculée sur la **longueur finale** (après troncature) : énergie totale 2, soit l'**unité par oreille en moyenne** (V4.3) — une source au centre sort au niveau de l'entrée mono envoyée direct sur les deux oreilles ; ILD préservé (gain commun), amplitude constante quel que soit $p$ |
 | 6 | **Gain de distance** | $h \leftarrow g \cdot h$ avec $g = R_0/r$, appliqué APRÈS la normalisation (sinon celle-ci l'annulerait) ; distance réglée par le même curseur que l'étape 2 : pourcentage de 1 % à 200 % de la distance de mesure, $r = R_0 \times$ pourcentage/100 (V4.2 : 100 % = $R_0$, point neutre exact — gain nul et filtres de proximité inactifs dans toute direction, décocher la case n'y change rien ; 1 % = test de dégradation en extrême proche, corrections bornées à ±15 dB) ; gain neutralisable par case à cocher du module Rendu (interface : étape 6 ; l'étape reste présente, gain unitaire, chaîne inchangée à 7 étapes) |
 | 7 | **Quantification** | float16 IEEE-754 aller-retour si sélectionné, en DERNIER : toutes les valeurs sont exactement sur la grille (lecture, WAV et CSV identiques) |
 
@@ -161,6 +163,8 @@ Points clés de l'implémentation :
 
 - **un convolveur par source** (A, B, C), noyau stéréo installé via `conv.buffer = buf` ;
 - **`normalize=false`** : la normalisation d'énergie est faite à la main à l'étape 5 du §2.3, pour préserver l'ILD entre oreilles ;
+- **gain maître à l'unité (V4.3)** : plus de marge de saturation artificielle (l'ancien facteur 0,5 / −6 dB est supprimé, en lecture comme à l'export WAV) ; le niveau est porté par la normalisation à énergie 2 de l'étape 5 : une source au centre sort au même niveau que le fichier joué direct ;
+- **bypass de spatialisation (V4.3)** : la case de l'étape 1 remplace les noyaux par un Dirac stéréo ($y_L = y_R = x$), sans reconstruire le graphe — les trois sources restent mixées avec leurs gains ; l'export CSV est désactivé dans ce mode ;
 - **remplacement à chaud** : `applyHRIR()` change le noyau pendant la lecture (rotation, distance, rééchantillonnage, précision) ; le navigateur bascule au quantum de rendu suivant (128 échantillons), **sans fondu**, d'où les clics documentés dans `Craquements.md` ;
 - **export WAV** : le même graphe est reconstruit dans un `OfflineAudioContext` (rendu plus rapide que temps réel, déterministe) ;
 - **analyse spectrale temps réel (module 4)** : un `AnalyserNode` (FFT 4096, lissage 75 %) est branché après le mixage maître (`master → analyseur → destination`) et alimente un bargraph de 64 barres logarithmiques (30 Hz à 16 kHz, −80 à 0 dB) avec capuchons de maximum glissant sur 3 s (maintien puis chute à 20 dB/s) ; il est transparent pour le son et absent du graphe d'export WAV/CSV ;
