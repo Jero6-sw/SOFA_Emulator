@@ -1,6 +1,6 @@
 # Convolution binaurale — principe, traitement mathématique et implémentations
 
-**SOFA_Emulator v3.5** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v3.6** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
 Ce document détaille la convolution binaurale telle qu'utilisée par l'émulateur : principe physique et mathématique, synoptique général du traitement, implémentation en **JavaScript/Web Audio** (celle du fichier `SOFA_Emulator.html`), et volet **DSP/FPGA** pour une éventuelle réalisation matérielle.
 
@@ -82,7 +82,7 @@ Avant la convolution temps réel, les coefficients subissent une chaîne de pré
 | 3 | **Rééchantillonnage** (si besoin) | sinc fenêtré (Blackman, 65 taps) ou linéaire, vers la fréquence cible |
 | 4 | **Troncature temporelle** | nombre d'échantillons par position $p$ fixé par l'utilisateur (module Rendu) : fenêtre plate puis fondu de sortie en demi-cosinus sur $F = \min(16,\ N/4)$ échantillons ; aucun fenêtrage si $p$ atteint ou dépasse la longueur disponible |
 | 5 | **Normalisation d'énergie** | $h \leftarrow h / \sqrt{\sum (h_L^2 + h_R^2)}$, calculée sur la **longueur finale** (après troncature) : énergie unitaire quel que soit $p$, ILD préservé, amplitude constante |
-| 6 | **Gain de distance** | $h \leftarrow g \cdot h$ avec $g = R_0/r$, appliqué APRÈS la normalisation (sinon celle-ci l'annulerait) ; réglage utilisateur : pourcentage $p$ de 25 % à 200 %, distance $r = p/100$ (100 % = réglage par défaut des versions précédentes) |
+| 6 | **Gain de distance** | $h \leftarrow g \cdot h$ avec $g = R_0/r$, appliqué APRÈS la normalisation (sinon celle-ci l'annulerait) ; réglage utilisateur : pourcentage de 1 % à 200 %, distance $r$ = pourcentage/100 (1 % = test de dégradation en extrême proche, corrections bornées à ±15 dB ; 100 % = réglage par défaut des versions précédentes) ; gain neutralisable par case à cocher du module Rendu (l'étape reste présente, gain unitaire, chaîne inchangée à 7 étapes) |
 | 7 | **Quantification** | float16 IEEE-754 aller-retour si sélectionné, en DERNIER : toutes les valeurs sont exactement sur la grille (lecture, WAV et CSV identiques) |
 
 **Détails de l'étape 4 (troncature paramétrable) et de l'ordre de la chaîne.** L'utilisateur choisit $p$ (« Échantillons par position », module 3 Rendu) ; par défaut, au chargement d'un fichier, $p$ prend la valeur définie dans le .sofa ($p = N$, la longueur native mesurée) ; $p = 0$ ou champ vide signifie « coefficients complets ». Le canal tronqué vaut
