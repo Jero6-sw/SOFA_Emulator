@@ -10,14 +10,23 @@
     color:#e8ecf1; background:#10141c; /* texte clair sur fond sombre */
   }
   *{box-sizing:border-box}
-  body{margin:0;padding:44px 24px 24px;max-width:980px;margin-inline:auto}
+  body{margin:0;padding:44px 24px 24px;max-width:1180px;margin-inline:auto}
   #ver{position:fixed;top:10px;left:12px;font-size:12px;color:#93a1b5;z-index:10}
   #ver b{color:#6ea8ff}
   h1{font-size:22px;margin:0 0 4px}
   h1 span{color:#6ea8ff}
   p.sub{margin:0 0 20px;color:#93a1b5;font-size:14px}
-  .grid{display:grid;grid-template-columns:340px 1fr;gap:20px}
-  @media(max-width:820px){.grid{grid-template-columns:1fr}}
+  .flexline{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+  .btnline{display:flex;gap:10px;flex-wrap:wrap;align-items:stretch;flex:0 0 auto}
+  .btnline button{width:auto;margin-top:0;flex:1 1 auto}
+  .srcflex{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-top:4px}
+  #srcBlocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;flex:1 1 340px;min-width:0}
+  .ligneflex{display:flex;gap:20px;flex-wrap:wrap;align-items:stretch}
+  .card.rendu{flex:2 1 560px;min-width:0}
+  .card.spectro{flex:1 1 320px}
+  .etapes{columns:2;column-gap:28px}
+  .etape{break-inside:avoid}
+  @media(max-width:760px){.etapes{columns:1}}
   .card{background:#171d29;border:1px solid #232c3d;border-radius:12px;padding:16px}
   .card h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#93a1b5;margin:0 0 12px}
   .drop{border:1.5px dashed #3a4666;border-radius:10px;padding:14px 10px;text-align:center;color:#93a1b5;font-size:13px;cursor:pointer;transition:.15s}
@@ -31,11 +40,11 @@
   button.ghost{background:#232c3d;color:#c4cede;font-weight:500}
   .msg{margin-top:10px;font-size:12px;color:#f0b8a8;min-height:16px}
   .msg.good{color:#8fd8a8}
-  canvas#pad{width:100%;background:#131a26;border:1px solid #232c3d;border-radius:10px;display:block;touch-action:none}
+  canvas#pad{width:300px;height:300px;flex:0 0 auto;background:#131a26;border:1px solid #232c3d;border-radius:10px;display:block;touch-action:none}
   .stats{font-size:12px;color:#93a1b5;margin-top:10px;line-height:1.6}
   .check{display:flex;gap:8px;align-items:center;font-size:13px;margin-top:12px;color:#c4cede}
   select,input[type=number]{background:#131a26;color:#e8ecf1;border:1px solid #3a4666;border-radius:6px;padding:6px;font-size:13px;width:100%}
-  .srcBlock{border:1px solid #232c3d;border-radius:10px;padding:12px;margin-top:14px}
+  .srcBlock{border:1px solid #232c3d;border-radius:10px;padding:12px}
   .srcBlock h3{margin:0 0 8px;font-size:13px;color:#c4cede}
   .srcBlock h3 i{font-style:normal;margin-right:6px}
   .radios{display:flex;gap:14px;font-size:13px;margin:0 0 10px;color:#c4cede}
@@ -48,39 +57,53 @@
 <h1>🎧 Spatialiseur binaural <span>.sofa</span> — V3</h1>
 <p class="sub">Chargez un fichier SOFA (SimpleFreeFieldHRIR, AES69) et jusqu'à 3 sons mono, chacun avec sa propre position&nbsp;: le mixage 3D se fait entièrement dans votre navigateur.</p>
 
-<div class="grid">
-  <div>
-    <div class="card">
-      <h2>1 · Fichier SOFA</h2>
+<div class="card">
+  <h2>1 · Fichier SOFA</h2>
+  <div class="flexline">
+    <div style="flex:1 1 240px;min-width:0">
       <div class="drop" id="dropSofa">Déposer / choisir un fichier <b>.sofa</b></div>
       <input type="file" id="fileSofa" accept=".sofa" hidden>
-      <div class="msg" id="msg"></div>
     </div>
-
-    <div class="card" style="margin-top:20px">
-      <h2>2 · Sources audio</h2>
-      <div class="radios">
-        <span style="color:#93a1b5">Cercle&nbsp;:</span>
-        <label><input type="radio" name="srcSel" value="0" checked>A</label>
-        <label><input type="radio" name="srcSel" value="1">B</label>
-        <label><input type="radio" name="srcSel" value="2">C</label>
-      </div>
-      <canvas id="pad" width="600" height="600"></canvas>
-      <div id="srcBlocks"></div>
+    <div class="btnline">
+      <button id="play" disabled>▶ Lecture</button>
+      <button id="export" class="ghost" disabled>⬇ Exporter WAV</button>
+      <button id="csv" class="ghost" disabled>⬇ CSV (toutes positions)</button>
     </div>
   </div>
+  <div class="msg" id="msg"></div>
+</div>
 
-  <div>
-    <div class="card">
-      <h2>3 · Rendu</h2>
-      <div class="stats" id="sofaInfo">Fichier .sofa initial : en attente…</div>
+<div class="card" style="margin-top:20px">
+  <h2>2 · Sources audio et direction</h2>
+  <div class="radios">
+    <span style="color:#93a1b5">Cercle&nbsp;:</span>
+    <label><input type="radio" name="srcSel" value="0" checked>A</label>
+    <label><input type="radio" name="srcSel" value="1">B</label>
+    <label><input type="radio" name="srcSel" value="2">C</label>
+  </div>
+  <div class="srcflex">
+    <canvas id="pad" width="600" height="600"></canvas>
+    <div id="srcBlocks"></div>
+  </div>
+</div>
+
+<div class="ligneflex" style="margin-top:20px">
+  <div class="card rendu">
+    <h2>3 · Rendu</h2>
+    <div class="stats" id="sofaInfo">Fichier .sofa initial : en attente…</div>
+    <div class="etapes">
+      <div class="etape">
       <label class="row" style="margin-top:14px"><b>Étape 1 · Acquisition du fichier SOFA</b></label>
       <div class="check" style="margin-top:8px"><input type="checkbox" id="interp" checked><label for="interp">Interpoler entre les 3 HRIR les plus proches</label></div>
       <div class="check"><input type="checkbox" id="flip"><label for="flip">Inverser gauche/droite (si le fichier suit l'azimut horaire)</label></div>
+      </div>
+      <div class="etape">
       <label class="row" style="margin-top:12px"><b>Étape 2 · Prétraitement de proximité</b></label>
       <div class="stats" style="margin-top:6px">Filtres de proximité des graves à 350 Hz (sphère rigide, Duda &amp; Martens 1998) intégrés aux coefficients par prétraitement — pilotés par le curseur de distance ci-dessous (borne à ±15 dB).</div>
       <label class="row" style="margin-top:8px">Distance de rendu (%) <span id="distV">100 %</span></label>
       <input type="range" id="dist" min="1" max="200" step="1" value="100" disabled>
+      </div>
+      <div class="etape">
       <label class="row" style="margin-top:12px"><b>Étape 3 · Rééchantillonnage</b></label>
       <label class="row" style="margin-top:8px">Fréquence d'échantillonnage <span id="srV">auto</span></label>
       <select id="srSel">
@@ -95,36 +118,42 @@
         <option value="sinc" selected>Sinc fenêtré (haute qualité)</option>
         <option value="linear">Linéaire (rapide)</option>
       </select>
+      </div>
+      <div class="etape">
       <label class="row" style="margin-top:12px"><b>Étape 4 · Troncature temporelle</b></label>
       <label class="row" style="margin-top:8px">Échantillons par position <span id="nptsV">complet</span></label>
       <input type="number" id="npts" min="0" max="16384" step="1" value="0" disabled>
+      </div>
+      <div class="etape">
       <label class="row" style="margin-top:12px"><b>Étape 5 · Normalisation d'énergie</b></label>
       <div class="stats" style="margin-top:6px">Énergie unitaire sur les deux oreilles, calculée sur la longueur finale (après troncature) : amplitude constante quel que soit le nombre d'échantillons (automatique, sans réglage).</div>
+      </div>
+      <div class="etape">
       <label class="row" style="margin-top:12px"><b>Étape 6 · Gain de distance</b></label>
       <div class="check" style="margin-top:8px"><input type="checkbox" id="gdist" checked disabled><label for="gdist">Appliquer le gain 1/r (décocher pour neutraliser l'étape 6)</label></div>
       <div class="stats" style="margin-top:6px">Gain 1/r piloté par le curseur de distance de l'étape 2, appliqué après la normalisation d'énergie ; neutralisé, il laisse les filtres de proximité de l'étape 2 actifs (test A/B à l'écoute).</div>
+      </div>
+      <div class="etape">
       <label class="row" style="margin-top:12px"><b>Étape 7 · Quantification</b></label>
       <label class="row" style="margin-top:8px">Codage des coefficients <span id="precV">float32</span></label>
       <select id="prec">
         <option value="32" selected>Float 32 bits (IEEE-754, précision native)</option>
         <option value="16">Float 16 bits (IEEE-754 demi-précision)</option>
       </select>
+      </div>
+    </div>
       <label class="row" style="margin-top:16px"><b>Caractéristiques finales</b></label>
       <div class="stats" style="margin-top:6px" id="stats">En attente des fichiers…</div>
-      <div style="display:flex;gap:10px;margin-top:16px">
-        <button id="play" disabled>▶ Lecture</button>
-        <button id="export" class="ghost" disabled>⬇ Exporter WAV</button>
-        <button id="csv" class="ghost" disabled>⬇ CSV (toutes positions)</button>
-      </div>
       <div class="kbd">Casque recommandé 🎧 · Glissez sur le cercle pour déplacer la source sélectionnée (A/B/C) · Rotation automatique : case dédiée dans chaque bloc source · Chaîne de traitement en 7 étapes avec leurs réglages : module Rendu.</div>
     </div>
-    <div class="card" style="margin-top:20px">
+    <div class="card spectro">
       <h2>4 · Analyse spectrale</h2>
       <div class="stats" style="margin:0 0 6px 0">Bargraph temps réel du mixage stéréo en sortie : 64 barres logarithmiques de 30 Hz à 16 kHz, échelle de −80 à 0 dB — capuchons blancs : maximum de chaque barre sur les 3 dernières secondes (maintien 3 s puis chute à 20 dB/s). L'analyse est branchée après le mixage maître : elle n'altère ni le son, ni les exports WAV/CSV.</div>
-      <canvas id="spec" width="880" height="240" style="width:100%;height:240px;background:#0d1524;border-radius:8px"></canvas>
+      <canvas id="spec" width="340" height="240" style="width:100%;height:240px;background:#0d1524;border-radius:8px"></canvas>
     </div>
-    <div class="card" style="margin-top:20px">
-      <h2>Notes</h2>
+</div>
+<div class="card" style="margin-top:20px">
+  <h2>Notes</h2>
       <div class="stats" style="margin:0">
         · Fichiers SOFA <b>NetCDF-3</b> (classic / 64-bit offset), le format standard des jeux HRTF publics (ARI, MIT-KEMAR, SADIE, RIEC, LISTEN…).<br>
         · Fichiers HDF5/NetCDF-4 non lus&nbsp;: convertissez avec <code>scipy.io.netcdf</code> ou <code>netCDF4</code> (<code>sofa → netcdf3</code>).<br>
@@ -135,13 +164,11 @@
         · Chaîne de traitement des coefficients en 7 étapes (acquisition, prétraitement, rééchantillonnage, troncature temporelle, normalisation d'énergie, gain de distance, quantification) — la normalisation est calculée sur la longueur finale, l'amplitude reste donc constante quel que soit le nombre d'échantillons ; identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.
       </div>
     </div>
-  </div>
-</div>
 
 <script>
 "use strict";
 /* ================= Version affichée en haut à gauche ================= */
-const VERSION="3.7"; // numéro de version GitHub de SOFA_Emulator (V3.7 : curseur de distance déplacé à l'étape 2 + module 4 d'analyse spectrale temps réel)
+const VERSION="3.8"; // numéro de version GitHub de SOFA_Emulator (V3.8 : page réorganisée — SOFA et boutons en haut, sources côte à côte, réglages du rendu en 2 colonnes, bargraph à droite)
 const DATE_VERSION="12/12/2026"; // date de publication de cette version
 document.getElementById("ver").innerHTML=`<b>SOFA_Emulator v${VERSION}</b> · ${DATE_VERSION} · SOFA_Emulator`; // badge fixe en haut à gauche
 
