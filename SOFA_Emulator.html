@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Spatialiseur binaural SOFA — V3</title>
+<title>Spatialiseur binaural SOFA — V4</title>
 <style>
   :root{
     font-family: Inter, system-ui, -apple-system, sans-serif; /* police de l'interface */
@@ -54,7 +54,7 @@
 </head>
 <body>
 <div id="ver"></div>
-<h1>🎧 Spatialiseur binaural <span>.sofa</span> — V3</h1>
+<h1>🎧 Spatialiseur binaural <span>.sofa</span> — V4</h1>
 <p class="sub">Chargez un fichier SOFA (SimpleFreeFieldHRIR, AES69) et jusqu'à 3 sons mono, chacun avec sa propre position&nbsp;: le mixage 3D se fait entièrement dans votre navigateur.</p>
 
 <div class="card">
@@ -99,9 +99,11 @@
       </div>
       <div class="etape">
       <label class="row" style="margin-top:12px"><b>Étape 2 · Prétraitement de proximité</b></label>
-      <div class="stats" style="margin-top:6px">Filtres de proximité des graves à 350 Hz (sphère rigide, Duda &amp; Martens 1998) intégrés aux coefficients par prétraitement — appliqués à phase nulle (module seul : aucune distorsion de l'ITD) — pilotés par le curseur de distance ci-dessous (borne à ±15 dB).</div>
+      <div class="stats" style="margin-top:6px">Filtres de proximité des graves à 350 Hz (sphère rigide, Duda &amp; Martens 1998) intégrés aux coefficients par prétraitement — appliqués à phase nulle (module seul : aucune distorsion de l'ITD) — pilotés par le curseur de distance ci-dessous (borne à ±15 dB) ; le coefficient d'ombre K règle l'amplification de l'ILD de graves (1 = géométrie pure, 2–2,5 = données de Brungart, défaut 1,5).</div>
       <label class="row" style="margin-top:8px">Distance de rendu (%) <span id="distV">100 %</span></label>
       <input type="range" id="dist" min="1" max="200" step="1" value="100" disabled>
+      <label class="row" style="margin-top:8px">Coefficient d'ombre K <span id="kombreV">1.5</span></label>
+      <input type="range" id="kombre" min="0" max="3" step="0.1" value="1.5" disabled>
       </div>
       <div class="etape">
       <label class="row" style="margin-top:12px"><b>Étape 3 · Rééchantillonnage</b></label>
@@ -161,7 +163,7 @@
         · Fichiers HDF5/NetCDF-4 non lus&nbsp;: convertissez avec <code>scipy.io.netcdf</code> ou <code>netCDF4</code> (<code>sofa → netcdf3</code>).<br>
         · Chaque son est mixé en mono, filtré par ses propres HRIR (convolution), puis le mixage des 3 sources sort sur la même paire stéréo.<br>
         · Codage 16 bits&nbsp;: les coefficients sont quantifiés en demi-précision IEEE-754 avant convolution, export WAV et CSV (test d'écoute du codage).<br>
-        · Distance de rendu&nbsp;: modèle paramétrique de proximité (sphère rigide, gain 1/r + filtres de proximité des graves à 350 Hz appliqués à phase nulle, Duda &amp; Martens 1998) intégré aux coefficients par prétraitement — réglée en pourcentage au curseur de l'étape 2 (1&nbsp;% à 200&nbsp;%, 1&nbsp;% permettant de tester la dégradation en extrême proche, toutes les corrections restant bornées à ±15&nbsp;dB ; 100&nbsp;% = réglage par défaut des versions précédentes) — gain 1/r neutralisable par la case à cocher de l'étape 6 — actif en lecture, export WAV et export CSV.<br>
+        · Distance de rendu&nbsp;: modèle paramétrique de proximité (sphère rigide, gain 1/r + filtres de proximité des graves à 350 Hz appliqués à phase nulle, Duda &amp; Martens 1998) intégré aux coefficients par prétraitement — réglée en pourcentage au curseur de l'étape 2 (1&nbsp;% à 200&nbsp;%, 1&nbsp;% permettant de tester la dégradation en extrême proche, toutes les corrections restant bornées à ±15&nbsp;dB ; 100&nbsp;% = réglage par défaut des versions précédentes) — coefficient d'ombre K réglable au second curseur de l'étape 2 (défaut 1,5 ; 1 = géométrie pure, 2–2,5 = données de Brungart) — gain 1/r neutralisable par la case à cocher de l'étape 6 — actif en lecture, export WAV et export CSV.<br>
         · Analyse spectrale temps réel (module 4)&nbsp;: bargraph stéréo du mixage en sortie (30 Hz à 16 kHz, −80 à 0 dB, canal gauche en bleu et canal droit en orange) avec maxima glissants sur 3 s, bouton lecture/stop dupliqué sous le bargraph et métriques ITD / ILD de la source sélectionnée recalculées à 300 Hz et 1 kHz (signe + : avance ou niveau supérieur à l'oreille gauche) — purement visuelles, sans effet sur le son ni sur les exports.<br>
         · Chaîne de traitement des coefficients en 7 étapes (acquisition, prétraitement, rééchantillonnage, troncature temporelle, normalisation d'énergie, gain de distance, quantification) — la normalisation est calculée sur la longueur finale, l'amplitude reste donc constante quel que soit le nombre d'échantillons ; identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.
       </div>
@@ -170,7 +172,7 @@
 <script>
 "use strict";
 /* ================= Version affichée en haut à gauche ================= */
-const VERSION="4.0"; // numéro de version GitHub de SOFA_Emulator (V4.0 : filtres de proximité appliqués à phase nulle par FFT — l'ITD ne varie plus avec la distance)
+const VERSION="4.1"; // numéro de version GitHub de SOFA_Emulator (V4.1 : coefficient d'ombre K réglable à l'étape 2, titre de page V4)
 const DATE_VERSION="12/12/2026"; // date de publication de cette version
 document.getElementById("ver").innerHTML=`<b>SOFA_Emulator v${VERSION}</b> · ${DATE_VERSION} · SOFA_Emulator`; // badge fixe en haut à gauche
 
@@ -533,6 +535,12 @@ $("dist").oninput=()=>{ // distance de rendu (pourcentage, curseur de l'étape 2
   if(playing)applyHRIR(); // si lecture en cours : les HRIR sont reprétraités à la nouvelle distance
   updateStats(); // rafraîchit les informations
 };
+$("kombre").oninput=()=>{ // coefficient d'ombre K (curseur de l'étape 2) : amplification de l'ILD de graves du modèle de proximité
+  K_OMBRE=+$("kombre").value; // mise à jour de la constante du modèle (1 = géométrie pure, 2-2,5 = données de Brungart)
+  $("kombreV").textContent=K_OMBRE.toFixed(1); // étiquette du coefficient d'ombre
+  if(playing)applyHRIR(); // si lecture en cours : les HRIR sont reprétraités avec le nouveau K
+  updateStats(); // rafraîchit les informations
+};
 $("gdist").onchange=()=>{ // gain de distance (étape 6) : case à cocher pour neutraliser le gain 1/r sans toucher au reste de la chaîne
   if(playing)applyHRIR(); // si lecture en cours : les HRIR sont recalculés avec ou sans gain de distance
   updateStats(); // rafraîchit les informations
@@ -554,7 +562,7 @@ function updateStats(){ // met à jour le panneau du module Rendu : .sofa initia
   const p=+($("npts").value)||0; // paramètre de troncature de l'étape 4 (0 = complet)
   const s=[`Sortie : ${srOut} Hz · ${nFin} échantillons par position (${sofa.N} dans le .sofa → ${nCook} prétraités/rééchantillonnés${p>0 && nFin<nCook ? " → "+nFin+" tronqués (étape 4)" : " (complets)"})`, // ligne 1 : caractéristiques finales de la chaîne en 7 étapes
            `Coefficients : ${use16()?"float16 (demi-précision IEEE-754)":"float32 (IEEE-754)"}`, // ligne 2 : codage des coefficients choisi (étape 7)
-           `Distance de rendu : ${$("dist").value} % (modèle : gain 1/r + filtres de proximité des graves ${FREQ_PROX} Hz à phase nulle${$("gdist").checked?"":" ; gain 1/r neutralisé"})`, // ligne 3 : distance en pourcentage (curseur de l'étape 2) et état du gain de distance (étape 6)
+           `Distance de rendu : ${$("dist").value} % (modèle : gain 1/r + filtres de proximité des graves ${FREQ_PROX} Hz à phase nulle, K = ${K_OMBRE.toFixed(1)}${$("gdist").checked?"":" ; gain 1/r neutralisé"})`, // ligne 3 : distance en pourcentage (curseur de l'étape 2), coefficient d'ombre et état du gain de distance (étape 6)
            `Troncature : ${p>0 ? p+" échantillons par position (fondu de sortie en demi-cosinus)" : "désactivée (coefficients complets)"}`]; // ligne 4 : troncature temporelle (étape 4)
   let any=false; // au moins une source chargée ?
   for(let i=0;i<3;i++){ // pour chaque source
@@ -632,7 +640,7 @@ $("flip").onchange=()=>{ if(playing)applyHRIR(); updateStats(); }; // bascule mi
 const TETE_A=0.0875; // rayon de tête en mètres (sphère rigide, valeur moyenne adulte)
 const R0=1.7; // distance de mesure des HRTF en mètres (référence du gain 1/r : au-delà, aucun gain ajouté)
 function distR(){ return (+($("dist").value)||100)/100; } // distance de rendu en mètres : le curseur de l'étape 2 (prétraitement de proximité) exprime un pourcentage de l'échelle historique du curseur (100 % = la valeur 1.00 par défaut des versions précédentes, 1 % = 0.01 en test de dégradation, 25 % = 0.25, 200 % = 2.00)
-const K_OMBRE=1.5; // coefficient d'ombre : amplification de l'ILD de proximité (calibrage perceptuel, 1 = géométrie pure)
+let K_OMBRE=1.5; // coefficient d'ombre : amplification de l'ILD de proximité (calibrage perceptuel, 1 = géométrie pure) — réglable au curseur de l'étape 2 depuis la V4.1
 const FREQ_PROX=350; // fréquence de transition des filtres de proximité en Hz (correction pleine en dessous, nulle au-dessus de ~1 kHz)
 const L_PROX=512; // longueur de la réponse impulsionnelle du filtre de proximité en échantillons (~10 ms : le grave est résolu)
 const FEN_TRONC=16; // longueur maximale du fondu de sortie de la troncature (demi-cosinus, jamais d'attaque modifiée)
@@ -917,7 +925,7 @@ $("export").onclick=async ()=>{ // bouton d'export du rendu spatialisé
 };
 function refreshButtons(){ // active/désactive les boutons selon l'état
   const ok=sofa && sources.some(s=>s.loaded); // lecture et export WAV : SOFA + au moins une source
-  $("play").disabled=!ok; $("play2").disabled=!ok; $("export").disabled=!ok; $("dist").disabled=!sofa; $("gdist").disabled=!sofa; $("npts").disabled=!sofa; // lecture (les deux boutons), WAV, distance, gain de distance, troncature (SOFA requis)
+  $("play").disabled=!ok; $("play2").disabled=!ok; $("export").disabled=!ok; $("dist").disabled=!sofa; $("kombre").disabled=!sofa; $("gdist").disabled=!sofa; $("npts").disabled=!sofa; // lecture (les deux boutons), WAV, distance, ombre K, gain de distance, troncature (SOFA requis)
   for(let i=0;i<3;i++) $("rot"+i).disabled=!(sofa && sources[i].loaded); // chaque case de rotation : SOFA + son de cette source
   $("csv").disabled=!sofa; // l'export CSV ne nécessite que le SOFA
 }
