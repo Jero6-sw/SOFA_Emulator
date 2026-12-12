@@ -1,6 +1,6 @@
 # Convolution binaurale — principe, traitement mathématique et implémentations
 
-**SOFA_Emulator v4.3** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v4.4** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
 Ce document détaille la convolution binaurale telle qu'utilisée par l'émulateur : principe physique et mathématique, synoptique général du traitement, implémentation en **JavaScript/Web Audio** (celle du fichier `SOFA_Emulator.html`), et volet **DSP/FPGA** pour une éventuelle réalisation matérielle.
 
@@ -49,7 +49,7 @@ flowchart LR
     X["Son sec mono<br/>x(n)"] --> P["Position (az, el)<br/>+ distance"]
     P --> S["Base SOFA<br/>M positions mesurées"]
     S --> I["① Acquisition<br/>sélection + interpolation<br/>3 points les plus proches"]
-    I --> C["② Prétraitement proximité<br/>filtres de graves à phase nulle<br/>(distance %, coefficient d'ombre K)"]
+    I --> C["② Prétraitement<br/>2a : égalisation en champ diffus<br/>2b : filtres de graves à phase nulle<br/>(distance %, coefficient d'ombre K)"]
     C --> R["③ Rééchantillonnage<br/>(si fs différente)"]
     R --> T["④ Troncature + fondu<br/>(paramètre utilisateur)"]
     T --> N["⑤ Normalisation<br/>énergie 2 (1/oreille)"]
@@ -79,12 +79,13 @@ La **convolution partitionnée par FFT** (overlap-add / overlap-save) réduit ce
 
 ### 2.3 Traitement des coefficients : chaîne séquentielle en 7 étapes (hors temps réel)
 
-Avant la convolution temps réel, les coefficients subissent une chaîne de préparation **strictement séquentielle** (c'est le travail « hors ligne » de l'émulateur, réalisé par la fonction `traiterHRIR`, identique pour la lecture, l'export WAV et l'export CSV) :
+Avant la convolution temps réel, les coefficients subissent une chaîne de préparation **strictement séquentielle** (c'est le travail « hors ligne » de l'émulateur, réalisé par la fonction `traiterHRIR`, identique pour la lecture, l'export WAV et l'export CSV ; l'étape 2 se décline en deux volets : **2a égalisation en champ diffus** puis **2b filtres de proximité**) :
 
 | Étape | Opération | Effet mathématique |
 |---|---|---|
 | 1 | **Acquisition du .sofa** | lecture NetCDF-3 (AES69) + interpolation 3 points : $h = \sum w_i h_i$ |
-| 2 | **[Prétraitement proximité](modele_parametrique_de_proximite.md)** | module des filtres de proximité des graves appliqué **à phase nulle** par FFT (V4.0), noyau allongé de $L_{prox}-1$ ; pilotés par le curseur de distance et le coefficient d'ombre $K$ (V4.1, défaut 1,5), interface : étape 2 du module Rendu |
+| 2a | **[Égalisation en champ diffus](Egalisation_en_champ_diffus.md)** | module $1/D(f)$ appliqué à phase nulle, $D$ = moyenne énergétique des modules sur les $M$ positions du fichier (V4.4), calculée une seule fois au chargement, case à cocher de l'étape 2 |
+| 2b | **[Prétraitement proximité](modele_parametrique_de_proximite.md)** | modules composés dans la même FFT : $|H| = (1/D) \cdot |\text{shelf}|$, filtres de proximité des graves à phase nulle (V4.0), noyau allongé de $L_{prox}-1$ ; pilotés par le curseur de distance et le coefficient d'ombre $K$ (V4.1, défaut 1,5), interface : étape 2 du module Rendu |
 | 3 | **Rééchantillonnage** (si besoin) | sinc fenêtré (Blackman, 65 taps) ou linéaire, vers la fréquence cible |
 | 4 | **Troncature temporelle** | nombre d'échantillons par position $p$ fixé par l'utilisateur (module Rendu) : fenêtre plate puis fondu de sortie en demi-cosinus sur $F = \min(16,\ N/4)$ échantillons ; aucun fenêtrage si $p$ atteint ou dépasse la longueur disponible |
 | 5 | **Normalisation d'énergie** | $h \leftarrow \sqrt{2}\, h / \sqrt{\sum (h_L^2 + h_R^2)}$, calculée sur la **longueur finale** (après troncature) : énergie totale 2, soit l'**unité par oreille en moyenne** (V4.3) — une source au centre sort au niveau de l'entrée mono envoyée direct sur les deux oreilles ; ILD préservé (gain commun), amplitude constante quel que soit $p$ |
@@ -164,11 +165,11 @@ Points clés de l'implémentation :
 - **un convolveur par source** (A, B, C), noyau stéréo installé via `conv.buffer = buf` ;
 - **`normalize=false`** : la normalisation d'énergie est faite à la main à l'étape 5 du §2.3, pour préserver l'ILD entre oreilles ;
 - **gain maître à l'unité (V4.3)** : plus de marge de saturation artificielle (l'ancien facteur 0,5 / −6 dB est supprimé, en lecture comme à l'export WAV) ; le niveau est porté par la normalisation à énergie 2 de l'étape 5 : une source au centre sort au même niveau que le fichier joué direct ;
-- **bypass de spatialisation (V4.3)** : la case de l'étape 1 remplace les noyaux par un Dirac stéréo ($y_L = y_R = x$), sans reconstruire le graphe — les trois sources restent mixées avec leurs gains ; l'export CSV est désactivé dans ce mode ;
+- **bypass de spatialisation (V4.3)** : la case de l'étape 1 remplace les noyaux par un Dirac stéréo ($y_L = y_R = x$), sans reconstruire le graphe — les trois sources restent mixées avec leurs gains ; l'export CSV est désactivé dans ce mode ; l'égalisation en champ diffus (V4.4, case 2a) s'applique automatiquement de façon identique à la lecture, à l'export WAV et à l'export CSV (mention dans l'en-tête), et n'a aucun effet dans ce bypass (le Dirac identité n'est pas convolué) ;
 - **remplacement à chaud** : `applyHRIR()` change le noyau pendant la lecture (rotation, distance, rééchantillonnage, précision) ; le navigateur bascule au quantum de rendu suivant (128 échantillons), **sans fondu**, d'où les clics documentés dans `Craquements.md` ;
 - **export WAV** : le même graphe est reconstruit dans un `OfflineAudioContext` (rendu plus rapide que temps réel, déterministe) ;
 - **analyse spectrale temps réel (module 4)** : un `AnalyserNode` (FFT 4096, lissage 75 %) est branché après le mixage maître (`master → analyseur → destination`) et alimente un bargraph de 64 barres logarithmiques (30 Hz à 16 kHz, −80 à 0 dB) avec capuchons de maximum glissant sur 3 s (maintien puis chute à 20 dB/s) ; il est transparent pour le son et absent du graphe d'export WAV/CSV ;
-- **convolution logicielle naïve** : le prétraitement (`pretraiterCanal`) utilise la convolution directe $O(N \cdot L)$ en `Float64Array`, car il opère sur 767 × 512 valeurs, une fois par changement de position (pas de contrainte temps réel).
+- **prétraitement à phase nulle par FFT** : depuis la V4.0, le prétraitement (`pretraiterProximite`, complété par l'égalisation en champ diffus `calculerEqDiffus` en V4.4) compose les modules dans une FFT unique $O(M \log M)$ en `Float64Array`, une fois par changement de position (pas de contrainte temps réel).
 
 ### 3.2 Spécificités numériques
 
