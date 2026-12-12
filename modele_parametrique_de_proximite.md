@@ -1,6 +1,6 @@
 # Modèle paramétrique de proximité — considérations physiques et mathématiques
 
-**SOFA_Emulator v4.3** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v4.4** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
 Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V4.3) : curseur « Distance de rendu » (pourcentage de la distance de mesure : 100 % = point neutre depuis la V4.2) de l'étape 2 du module Rendu, actif en lecture, en export WAV et en export CSV ; le gain 1/r de l'étape 6 est neutralisable séparément par sa case à cocher.
 
@@ -137,7 +137,7 @@ $H^{\text{prétraité}}_{L/R}(k) = |S_{L/R}(k)| \cdot H_{L/R}(k) \qquad \text{so
 Le pipeline de `traiterHRIR()` (après `getHRIR()`, étape 1 d'acquisition) est :
 
 1. `getHRIR()` : HRIR interpolé (3 points les plus proches, existant V2.x) — **étape 1, acquisition** ;
-2. **prétraitement de proximité** : les filtres sont intégrés aux canaux à phase nulle, par FFT sur le module (`pretraiterProximite`) ;
+2. **prétraitement** : 2a égalisation en champ diffus puis 2b filtres de proximité, intégrés aux canaux à phase nulle par FFT sur les modules composés (`pretraiterProximite` ; détail dans [Egalisation_en_champ_diffus.md](Egalisation_en_champ_diffus.md)) ;
 3. rééchantillonnage (sinc fenêtré ou linéaire) si la fréquence cible diffère de celle du SOFA ;
 4. **troncature temporelle** : nombre d'échantillons par position fixé par l'utilisateur (fondu de sortie en demi-cosinus, 0 ou plus grand que la longueur disponible = coefficients complets) ;
 5. **normalisation d'énergie** calculée sur la longueur finale (énergie 2 sur L+R, soit l'unité par oreille en moyenne depuis la V4.3, préserve l'ILD ; l'amplitude est constante quel que soit le paramètre de troncature, et la sortie stéréo est au niveau de l'entrée mono envoyée direct sur les deux oreilles) ;
@@ -187,6 +187,7 @@ Plage du curseur : 1 % à 200 % (pas 1 % ; depuis la V4.2, distance $r = R_0 \ti
 | À la distance de mesure $R_0$ (toute direction) | corrections nulles | $c_L = c_R = 0$ exactement (0°, 37°/−42°, 90°) ✓ |
 | Point neutre à 100 % du curseur (V4.2, toute direction) | gain 0 dB, corrections nulles, A/B sans effet | $g = 0$, $c_L = c_R = 0$ à $10^{-9}$ près, noyaux identiques ✓ |
 | Niveau de sortie vs mixage direct (V4.3) | source au centre à 0 dB du direct | énergie 2 (1 par oreille), bruit blanc : ±0,04 dB, gain maître unité ✓ |
+| Égalisation en champ diffus (V4.4) | décochée : sorties identiques aux références ; $D(k) \cdot 1/D(k) = 1$ bin à bin (oreilles droites/gauches, `earSwap` inclus) ; énergie 2 conservée ; ITD intact | exact : écarts $10^{-9}$ en décoché, 993 bins vérifiés à l'unité, énergie 2,000 avec un shelf de 6 dB, ITD à l'artefact de pré-écho près ✓ |
 | À 2 m | effet résiduel négligeable | ±0,1 dB, gain −1,41 dB ✓ |
 | Gain DC du filtre de proximité | $10^{c/20}$ | exact au centième de dB ✓ |
 | Longueur de canal prétraité | $256 + 511 = 767$ | 767 ✓ |
