@@ -92,8 +92,46 @@ $$\tilde{h}(i) = h(i) \cdot w(i), \quad 0 \le i < N = \min(p,\ \text{longueur ap
 - l'**attaque n'est jamais modifiée** : le début de la HRIR (donc l'ITD et les premières réflexions du pavillon) reste intact, seul un fondu de sortie termine le noyau — c'est ce fondu qui supprime le clic de fin de réponse ;
 - **l'ordre des étapes garantit une amplitude constante** : la normalisation d'énergie (étape 5) étant calculée sur la longueur finale, après la troncature, l'énergie du noyau rendu est unitaire quel que soit $p$ — raccourcir les coefficients ne change plus le niveau d'écoute (c'était le défaut de l'ordre initial V3.1/V3.2, où la normalisation précédait la troncature) ;
 - la longueur utile du noyau devient $\min(p,\ \mathrm{round}((N + L_{prox} - 1)\, f_s^{out}/f_s^{sofa}))$ après rééchantillonnage éventuel, ce qui réduit proportionnellement la charge de convolution (§2.2) — la longueur annoncée par l'émulateur (en-têtes CSV, statistiques, contexte d'export WAV) est exactement celle produite par la chaîne ;
-- raccourcir une HRIR à 256 ou même 128 échantillons est une pratique documentée (les queues de HRIR, sous le seuil d'audibilité, sont négligeables) : voir le cours pyfar/TU Berlin sur le traitement des HRTF ([pyfar OER](https://pyfar-oer.readthedocs.io/en/latest/oer/courses/Virtual_Acoustic_Reality_TUB/hrtf_processing/hrtf_processing.html), section *HRTF processing*, « HRIRs shortened to 256 or even 128 samples ») ;
+- raccourcir une HRIR à 256 ou même 128 échantillons est une pratique documentée (les queues de HRIR, sous le seuil d'audibilité, sont négligeables) : voir le cours pyfar/TU Berlin sur le traitement des HRTF ([pyfar OER](https://pyfar-oer.readthedocs.io/en/latest/oer/courses/Virtual_Acoustic_Reality_TUB/hrtf_processing/hrtf_processing.html), section *HRTF processing*, « HRIRs shortened to 256 or even 128 samples ») ; cette recommandation vaut pour la localisation de HRIR brutes à 44,1/48 kHz, et la frontière quantitative (ce que la troncature préserve et ce qu'elle abîme selon la bande) est détaillée en §2.4 ;
 - **précision** : la quantification (étape 7) étant la dernière opération, toutes les valeurs — y compris celles du fondu de sortie — sont exactement sur la grille float16 : lecture, export WAV et export CSV restent identiques valeur à valeur (*golden model* : vecteur de test de référence exact).
+
+### 2.4 Longueur des coefficients : effet quantitatif sur le spectre
+
+La garantie « l'attaque n'est jamais modifiée » (étape 4) protège la **localisation**, pas le **timbre**. Cette section quantifie l'effet du nombre de coefficients $p$ sur le contenu spectral et explique le seuil observé à l'écoute à 32 kHz : en dessous d'environ 128 échantillons par position, le signal est nettement dénaturé. Trois mécanismes se superposent.
+
+**a) Résolution spectrale de la fenêtre.** Tronquer à $p$ échantillons (fondu compris) revient à multiplier la RI par une fenêtre de durée $T = p/f_s$ ; dans le domaine fréquentiel, la réponse devient $H(f)$ convoluée au spectre de la fenêtre, et toute structure plus fine que le lobe principal n'est plus résolue. Largeurs mesurées sur la fenêtre réelle de l'étape 4 (plate puis fondu de 16 échantillons), à 32 kHz :
+
+| $p$ | durée | lobe à −6 dB (≈ $f_s/2p$) | premiers zéros (± $f_s/p$) |
+|---|---|---|---|
+| 64 | 2,0 ms | 249 Hz | 500 Hz |
+| 128 | 4,0 ms | 118 Hz | 250 Hz |
+| 192 | 6,0 ms | 77 Hz | 167 Hz |
+| 256 | 8,0 ms | 58 Hz | 125 Hz |
+
+**b) Le grave vit dans la queue.** Établir une composante à la fréquence $f$ demande une à deux périodes, soit une durée de $1/f$ à $2/f$ : à 350 Hz, 2,9 à 5,7 ms, c'est-à-dire 92 à 182 échantillons à 32 kHz. Or le filtre de proximité (étape 2) est intégré aux canaux **avant** la troncature : à forte correction (+15 dB), sa propre RI concentre son énergie à 90 % en 2,8 ms (89 échantillons), 99 % en 5,8 ms (186) et 99,9 % en 9,8 ms (312) à 32 kHz. Sous ~180 échantillons (moins de deux périodes à 350 Hz), la correction grave n'a tout simplement pas la place de s'établir.
+
+**c) La normalisation déplace le timbre, pas le niveau.** L'étape 5 garantit une énergie constante : l'énergie grave coupée est « rendue » par le gain global de normalisation, au profit relatif du médium et de l'aigu. Le niveau d'écoute est conservé mais le spectre s'éclaircit : c'est le « dénaturé » observé, d'autant plus net que la distance de rendu est courte (corrections fortes).
+
+**Mesure sur la chaîne réelle (32 kHz).** HRIR synthétique de 256 échantillons à 44,1 kHz (6 modes amortis de 350 Hz à 12 kHz, ITD 0,23 ms, fin fondue en demi-cosinus, cas délibérément riche en grave tardif), prétraitée puis rééchantillonnée en bloc à 32 kHz : la référence complète fait 557 échantillons. Le tableau donne l'écart en dB du module de la réponse tronquée par rapport à la complète, en RMS par bande, sur une grille logarithmique de 20 Hz à 15 kHz ne comptant que les fréquences où la référence est à moins de 40 dB de son maximum ; distance de rendu 100 % :
+
+| $p$ (durée) | RMS 0,1–0,5 kHz | RMS 0,5–2 kHz | RMS 2–8 kHz | RMS 8–15 kHz | écart max |
+|---|---|---|---|---|---|
+| 32 (1,0 ms) | 11,4 | 8,0 | 6,1 | 6,3 | 32,2 |
+| 64 (2,0 ms) | 9,9 | 7,4 | 3,0 | 2,6 | 29,6 |
+| 96 (3,0 ms) | 9,6 | 6,1 | 1,9 | 1,6 | 31,9 |
+| 128 (4,0 ms) | 8,2 | 4,1 | 0,8 | 0,7 | 29,3 |
+| 160 (5,0 ms) | 4,0 | 5,0 | 0,4 | 0,5 | 17,2 |
+| 192 (6,0 ms) | 0,6 | 0,1 | 0,1 | 0,1 | 3,3 |
+| 256 (8,0 ms) | 0,2 | 0,0 | 0,0 | 0,0 | 0,9 |
+
+Lecture :
+
+- **la dégradation est d'abord grave** : dès $p = 128$, le médium et l'aigu sont quasi intacts (≤ 0,8 dB RMS : leur contenu vit dans l'attaque, jamais modifiée) alors que le grave garde ~8 dB d'écart, car 128 échantillons ne font que 1,4 période à 350 Hz : la correction de proximité n'a pas fini de s'établir ;
+- **la falaise à ~192 échantillons** coïncide avec le point à 99 % d'énergie de la RI du filtre de proximité (5,8 ms) : en dessous, la coupure retire du grave utile ; au-dessus, il ne reste que la queue résiduelle (< 1 % de l'énergie) ;
+- **les écarts maximaux** (jusqu'à ~30 dB) se concentrent dans des creux étroits de la réponse, audibles comme coloration même quand le RMS de bande est modeste ;
+- **à 25 % de distance** (gain plafonné à +15 dB, filtre nettement plus énergique), il faut 256 échantillons pour repasser sous ~0,8 dB RMS en grave ; 192 en laissent encore ~2,5.
+
+**Pourquoi le seuil tombe sous 128 à 32 kHz précisément.** Le seuil s'exprime en **durée** (≈ 6 ms pour le grave du modèle de proximité), pas en échantillons ; le nombre d'échantillons équivalent croît donc proportionnellement à la fréquence d'échantillonnage : ~192 à 32 kHz, ~265 à 44,1 kHz, ~288 à 48 kHz. Les valeurs communément citées de raccourcissement de HRIR (par exemple « 256 ou même 128 échantillons » dans le cours pyfar cité en §2.3) s'entendent à 44,1/48 kHz (2,9 à 5,8 ms) et pour la **localisation** de HRIR brutes : la localisation survit à la troncature parce que l'attaque porte l'ITD et les premières réflexions du pavillon, et elle est intacte par construction. Le **timbre**, lui, dépend de la queue, et la chaîne de l'émulateur y ajoute celle du filtre de proximité (~6 ms) : c'est pourquoi une écoute critique du timbre exige à 32 kHz au moins 256 échantillons par position, 128 étant un plancher de monitoring grossier, et le complet (557 pour un fichier de 256 à 44,1 kHz) restant la référence pour l'export de test.
 
 ---
 
