@@ -1,2 +1,2 @@
-"4.8"
-version 4.8 : bouton « Position aléatoire » par source (azimut et élévation tirés au hasard), grisé pendant la rotation automatique de la source — 12/12/2026
+"4.9"
+version 4.9 : bloc Compatibilités sous les Notes, indicateur du moteur de rendu (FIR maison ou ConvolverNode) par source dans le module 4 — 12/12/2026
