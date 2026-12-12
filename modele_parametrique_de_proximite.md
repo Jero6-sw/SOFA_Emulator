@@ -1,8 +1,8 @@
 # Modèle paramétrique de proximité — considérations physiques et mathématiques
 
-**SOFA_Emulator v3.5** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v3.6** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
-Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V3.5) : curseur « Distance de rendu » (pourcentage) de l'étape 6 du module Rendu, actif en lecture, en export WAV et en export CSV.
+Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V3.6) : curseur « Distance de rendu » (pourcentage) de l'étape 6 du module Rendu, actif en lecture, en export WAV et en export CSV.
 
 ---
 
@@ -87,7 +87,7 @@ Le modèle géométrique pur ($K=1$) ne compte que le rapport $1/d$ des pression
 
 ### 4.4 Bornes de sécurité
 
-Chaque correction (gain et filtres de proximité) est bornée à $\pm 15$ dB : à $r = 0{,}25$ m avec $R_0 = 1{,}7$ m, le gain brut serait de $+16{,}6$ dB ; il est plafonné à $+15$ dB pour éviter les surprises de niveau en très proche.
+Chaque correction (gain et filtres de proximité) est bornée à $\pm 15$ dB : à $r = 0{,}25$ m avec $R_0 = 1{,}7$ m, le gain brut serait de $+16{,}6$ dB ; il est plafonné à $+15$ dB pour éviter les surprises de niveau en très proche. À 1 % ($r = 1$ cm, source à l'intérieur de la sphère de tête modélisée), le gain brut serait de $+44$ dB : tout sature aux bornes, et le régime obtenu est un **test de dégradation**, pas un rendu physique — c'est précisément l'usage prévu de la plage 1 % à 25 %.
 
 ---
 
@@ -137,7 +137,7 @@ Le pipeline de `traiterHRIR()` (après `getHRIR()`, étape 1 d'acquisition) est 
 3. rééchantillonnage (sinc fenêtré ou linéaire) si la fréquence cible diffère de celle du SOFA ;
 4. **troncature temporelle** : nombre d'échantillons par position fixé par l'utilisateur (fondu de sortie en demi-cosinus, 0 ou plus grand que la longueur disponible = coefficients complets) ;
 5. **normalisation d'énergie** calculée sur la longueur finale (énergie unitaire sur L+R, préserve l'ILD ; l'amplitude est constante quel que soit le paramètre de troncature) ;
-6. **gain de distance $1/r$** appliqué **après** la normalisation ;
+6. **gain de distance $1/r$** appliqué **après** la normalisation, neutralisable par la case à cocher « Appliquer le gain 1/r » du module Rendu (gain unitaire, la chaîne reste à 7 étapes) ;
 7. quantification float16 (si sélectionnée), en **dernier**.
 
 Le point 6 est crucial : la normalisation d'énergie (étape 5) rendrait le gain $1/r$ inutile si elle était appliquée après lui ; l'ordre normalisation → gain garantit que le niveau de distance survit, tout en conservant l'ILD (la normalisation est commune aux deux oreilles). La quantification float16 s'applique en dernier : **le CSV exporté est exactement le signal qui joue**, correction de proximité comprise.
@@ -168,7 +168,7 @@ Le rendu hors ligne (`OfflineAudioContext`) passe par le même `hrirBuffer()` : 
 | `L_PROX` | 512 échant. | longueur de la RI du filtre de proximité (~10,7 ms à 48 kHz) |
 | borne | ±15 dB | plafond de sécurité de chaque correction |
 
-Plage du curseur : 25 % à 200 % (pas 5 % ; distance $r$ = pourcentage/100, soit 0,25 à 2 m). À $r \geq 1{,}5$ m, toutes les corrections sont < 1 dB : l'effet s'éteint naturellement, sans fondu artificiel.
+Plage du curseur : 1 % à 200 % (pas 1 % ; distance $r$ = pourcentage/100, soit 0,01 à 2 m). En dessous de ~9 % ($r < a$, rayon de tête), la source entre dans la sphère modélisée : toutes les corrections saturent à $\pm 15$ dB et le régime est un test de dégradation, pas un rendu physique. À $r \geq 1{,}5$ m, toutes les corrections sont < 1 dB : l'effet s'éteint naturellement, sans fondu artificiel. Le gain de distance (1/r, point 6 de la chaîne) peut être neutralisé par la case à cocher « Appliquer le gain 1/r » : les filtres de proximité restent appliqués, seule la composante 1/r est retirée (test A/B immédiat à l'écoute).
 
 ---
 
