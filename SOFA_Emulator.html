@@ -96,6 +96,8 @@
       <label class="row" style="margin-top:14px"><b>Étape 1 · Acquisition du fichier SOFA</b></label>
       <div class="check" style="margin-top:8px"><input type="checkbox" id="interp" checked><label for="interp">Interpoler entre les 3 HRIR les plus proches</label></div>
       <div class="check"><input type="checkbox" id="flip"><label for="flip">Inverser gauche/droite (si le fichier suit l'azimut horaire)</label></div>
+      <div class="check"><input type="checkbox" id="spat" checked disabled><label for="spat">Activer la spatialisation (décocher&nbsp;: mixage direct du mono sur les deux oreilles)</label></div>
+      <div class="stats" style="margin-top:6px">Spatialisation activée&nbsp;: chaque son mono est convolué par ses HRIR (chaîne des 7 étapes). Décochée&nbsp;: noyau identité (Dirac à n&nbsp;=&nbsp;0 sur les deux oreilles), chaque son est envoyé direct sur les deux casques — les réglages des étapes 2 à 7 sont sans effet à l'écoute et l'export CSV est désactivé (les coefficients ne jouent pas) — référence de niveau pour comparer au player (l'export WAV suit l'état de la case).</div>
       </div>
       <div class="etape">
       <label class="row" style="margin-top:12px"><b>Étape 2 · Prétraitement de proximité</b></label>
@@ -128,7 +130,7 @@
       </div>
       <div class="etape">
       <label class="row" style="margin-top:12px"><b>Étape 5 · Normalisation d'énergie</b></label>
-      <div class="stats" style="margin-top:6px">Énergie unitaire sur les deux oreilles, calculée sur la longueur finale (après troncature) : amplitude constante quel que soit le nombre d'échantillons (automatique, sans réglage).</div>
+      <div class="stats" style="margin-top:6px">Énergie 2 au total (unitaire par oreille en moyenne), calculée sur la longueur finale (après troncature) : amplitude constante quel que soit le nombre d'échantillons, ILD préservé (gain commun aux deux oreilles), et une source au centre sort au même niveau que le mixage direct du mono sur les deux oreilles (automatique, sans réglage).</div>
       </div>
       <div class="etape">
       <label class="row" style="margin-top:12px"><b>Étape 6 · Gain de distance</b></label>
@@ -165,14 +167,15 @@
         · Codage 16 bits&nbsp;: les coefficients sont quantifiés en demi-précision IEEE-754 avant convolution, export WAV et CSV (test d'écoute du codage).<br>
         · Distance de rendu&nbsp;: modèle paramétrique de proximité (sphère rigide, gain 1/r + filtres de proximité des graves à 350 Hz appliqués à phase nulle, Duda &amp; Martens 1998) intégré aux coefficients par prétraitement — réglée en pourcentage de la distance de mesure au curseur de l'étape 2 (1&nbsp;% à 200&nbsp;%, 100&nbsp;% = distance de mesure de la HRTF&nbsp;: point neutre exact, gain 1/r nul et filtres inactifs, décocher la case de l'étape 6 n'y change rien&nbsp;; 1&nbsp;% permettant de tester la dégradation en extrême proche, toutes les corrections restant bornées à ±15&nbsp;dB) — coefficient d'ombre K réglable au second curseur de l'étape 2 (défaut 1,5 ; 1 = géométrie pure, 2–2,5 = données de Brungart) — gain 1/r neutralisable par la case à cocher de l'étape 6 — actif en lecture, export WAV et export CSV.<br>
         · Analyse spectrale temps réel (module 4)&nbsp;: bargraph stéréo du mixage en sortie (30 Hz à 16 kHz, −80 à 0 dB, canal gauche en bleu et canal droit en orange) avec maxima glissants sur 3 s, bouton lecture/stop dupliqué sous le bargraph et métriques ITD / ILD de la source sélectionnée recalculées à 300 Hz et 1 kHz (signe + : avance ou niveau supérieur à l'oreille gauche) — purement visuelles, sans effet sur le son ni sur les exports.<br>
-        · Chaîne de traitement des coefficients en 7 étapes (acquisition, prétraitement, rééchantillonnage, troncature temporelle, normalisation d'énergie, gain de distance, quantification) — la normalisation est calculée sur la longueur finale, l'amplitude reste donc constante quel que soit le nombre d'échantillons ; identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.
+        · Chaîne de traitement des coefficients en 7 étapes (acquisition, prétraitement, rééchantillonnage, troncature temporelle, normalisation d'énergie, gain de distance, quantification) — la normalisation est calculée sur la longueur finale vers une énergie de 2 (unitaire par oreille en moyenne), l'amplitude reste donc constante quel que soit le nombre d'échantillons et la sortie stéréo est au niveau de l'entrée mono envoyée direct sur les deux oreilles&nbsp;; identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.<br>
+        · Niveau de sortie depuis la V4.3&nbsp;: gain maître du mixage à l'unité (plus de marge de saturation) et case « Activer la spatialisation » à l'étape 1 — décochée, chaque son mono est envoyé direct sur les deux oreilles (noyau identité, l'export WAV suit, l'export CSV est désactivé)&nbsp;: référence exacte du même fichier joué par un player, pour comparer à l'écoute.
       </div>
     </div>
 
 <script>
 "use strict";
 /* ================= Version affichée en haut à gauche ================= */
-const VERSION="4.2"; // numéro de version GitHub de SOFA_Emulator (V4.2 : point neutre du modèle de proximité à 100 % du curseur de distance)
+const VERSION="4.3"; // numéro de version GitHub de SOFA_Emulator (V4.3 : sortie au niveau du mixage direct — normalisation à énergie 2, gain maître à l'unité, case d'activation de la spatialisation à l'étape 1)
 const DATE_VERSION="12/12/2026"; // date de publication de cette version
 document.getElementById("ver").innerHTML=`<b>SOFA_Emulator v${VERSION}</b> · ${DATE_VERSION} · SOFA_Emulator`; // badge fixe en haut à gauche
 
@@ -545,6 +548,10 @@ $("gdist").onchange=()=>{ // gain de distance (étape 6) : case à cocher pour n
   if(playing)applyHRIR(); // si lecture en cours : les HRIR sont recalculés avec ou sans gain de distance
   updateStats(); // rafraîchit les informations
 };
+$("spat").onchange=()=>{ // activation de la spatialisation (étape 1) : case à cocher pour basculer entre HRIR spatialisés et mixage direct du mono
+  if(playing)applyHRIR(); // si lecture en cours : les noyaux basculent entre HRIR et Dirac identité sans couper le son
+  updateStats(); // rafraîchit les informations (bouton CSV, métriques, état de la chaîne)
+};
 $("npts").oninput=()=>{ // échantillons par position : troncature temporelle (étape 4) pilotée par l'utilisateur
   const p=+($("npts").value)||0; // paramètre : 0 ou champ vide/invalide = pas de troncature (complet)
   $("nptsV").textContent = p>0 ? p+" échantillons" : "complet"; // étiquette du champ
@@ -562,8 +569,9 @@ function updateStats(){ // met à jour le panneau du module Rendu : .sofa initia
   const p=+($("npts").value)||0; // paramètre de troncature de l'étape 4 (0 = complet)
   const s=[`Sortie : ${srOut} Hz · ${nFin} échantillons par position (${sofa.N} dans le .sofa → ${nCook} prétraités/rééchantillonnés${p>0 && nFin<nCook ? " → "+nFin+" tronqués (étape 4)" : " (complets)"})`, // ligne 1 : caractéristiques finales de la chaîne en 7 étapes
            `Coefficients : ${use16()?"float16 (demi-précision IEEE-754)":"float32 (IEEE-754)"}`, // ligne 2 : codage des coefficients choisi (étape 7)
-           `Distance de rendu : ${$("dist").value} % (modèle : gain 1/r + filtres de proximité des graves ${FREQ_PROX} Hz à phase nulle, K = ${K_OMBRE.toFixed(1)}${$("gdist").checked?"":" ; gain 1/r neutralisé"})`, // ligne 3 : distance en pourcentage (curseur de l'étape 2), coefficient d'ombre et état du gain de distance (étape 6)
-           `Troncature : ${p>0 ? p+" échantillons par position (fondu de sortie en demi-cosinus)" : "désactivée (coefficients complets)"}`]; // ligne 4 : troncature temporelle (étape 4)
+           `Spatialisation : ${$("spat").checked?"active (chaîne des 7 étapes appliquée aux HRIR, sortie au niveau du mixage direct depuis la normalisation à énergie 2 de la V4.3)":"désactivée (mixage direct du mono sur les deux oreilles, étapes 2 à 7 sans effet à l'écoute)"}`, // ligne 3 : état de la case de spatialisation de l'étape 1 (bypass ou convolution)
+           `Distance de rendu : ${$("dist").value} % (modèle : gain 1/r + filtres de proximité des graves ${FREQ_PROX} Hz à phase nulle, K = ${K_OMBRE.toFixed(1)}${$("gdist").checked?"":" ; gain 1/r neutralisé"})`, // ligne 4 : distance en pourcentage (curseur de l'étape 2), coefficient d'ombre et état du gain de distance (étape 6)
+           `Troncature : ${p>0 ? p+" échantillons par position (fondu de sortie en demi-cosinus)" : "désactivée (coefficients complets)"}`]; // ligne 5 : troncature temporelle (étape 4)
   let any=false; // au moins une source chargée ?
   for(let i=0;i<3;i++){ // pour chaque source
     if(!sources[i].loaded) continue; // non chargée : ignorée
@@ -748,10 +756,10 @@ function traiterHRIR(Lbuf, Rbuf, azDeg, elDeg, sr){ // applique les étapes 2 à
     }
     L=Lt; R=Rt; // remplacement des canaux par leurs versions tronquées et fenêtrées
   }
-  /* ÉTAPE 5 — normalisation d'énergie : calculée sur la longueur FINALE (après troncature) pour une amplitude constante */
+  /* ÉTAPE 5 — normalisation d'énergie : calculée sur la longueur FINALE (après troncature) pour une amplitude constante ; cible = énergie 2, soit l'unité par oreille en moyenne (V4.3) */
   let e=0; for(let i=0;i<L.length;i++) e+=L[i]*L[i]+R[i]*R[i]; // énergie totale des deux canaux sur ce qui reste réellement
-  const gn=1/Math.sqrt(Math.max(e,1e-12)); // gain de normalisation (garde-fou anti-division-par-zéro)
-  for(let i=0;i<L.length;i++){ L[i]*=gn; R[i]*=gn; } // application du gain : énergie unitaire quel que soit le réglage de troncature
+  const gn=Math.SQRT2/Math.sqrt(Math.max(e,1e-12)); // gain de normalisation vers l'énergie 2 : la sortie stéréo est au niveau de l'entrée mono envoyée direct sur les deux oreilles (garde-fou anti-division-par-zéro)
+  for(let i=0;i<L.length;i++){ L[i]*=gn; R[i]*=gn; } // application du gain : énergie 2 au total (ILD préservé, gain commun) quel que soit le réglage de troncature
   /* ÉTAPE 6 — gain de distance 1/r : appliqué APRÈS la normalisation (sinon celle-ci l'annulerait) ; neutralisable par la case à cocher du module Rendu (gain unitaire : la chaîne reste à 7 étapes) */
   const g6=$("gdist").checked===false ? 1 : prox.g; // gain réellement appliqué : 1 si l'utilisateur a décoché la case, sinon gain linéaire du modèle de proximité
   for(let i=0;i<L.length;i++){ L[i]*=g6; R[i]*=g6; } // application du gain de distance (ou du gain unitaire si l'étape est neutralisée)
@@ -768,7 +776,13 @@ function longueurFinale(sr){ // longueur d'un canal après prétraitement (étap
 }
 
 /* ---- HRIR → convolveurs Web Audio (un par source) ---- */
-function hrirBuffer(azDeg, elDeg, sr){ // construit l'AudioBuffer stéréo du HRIR d'une source (chaîne des 7 étapes)
+function hrirBuffer(azDeg, elDeg, sr){ // construit l'AudioBuffer stéréo du HRIR d'une source (chaîne des 7 étapes) ou le noyau identité du bypass
+  if($("spat").checked===false){ // spatialisation désactivée (case de l'étape 1) : mixage direct du mono sur les deux oreilles
+    const buf=ctx.createBuffer(2,1,sr); // tampon stéréo d'un seul échantillon (noyau identité)
+    buf.copyToChannel(new Float32Array([1]),0); // canal gauche = Dirac à n = 0
+    buf.copyToChannel(new Float32Array([1]),1); // canal droit = Dirac à n = 0
+    return {buf}; // convolution identité : yL = yR = x, le signal passe direct sur les deux casques
+  }
   const hr=getHRIR(azDeg, elDeg, $("interp").checked); // ÉTAPE 1 — acquisition : HRIR interpolé (3 points les plus proches) depuis le SOFA
   const t=traiterHRIR(hr.L, hr.R, azDeg, elDeg, sr); // ÉTAPES 2 à 7 — prétraitement, rééchantillonnage, troncature, normalisation, gain, quantification
   const buf=ctx.createBuffer(2,t.N,sr); // AudioBuffer stéréo de la longueur finale
@@ -788,7 +802,7 @@ function applyHRIR(){ // remplace à chaud les noyaux de convolution de toutes l
   }
 }
 function startGraph(){ // construit le graphe : chaque source → son convolveur → son gain → mixage maître → sortie
-  const master=ctx.createGain(); master.gain.value=0.5; // gain maître du mixage (-6 dB de sécurité)
+  const master=ctx.createGain(); master.gain.value=1; // gain maître du mixage à l'unité depuis la V4.3 : plus de marge de saturation, le niveau de sortie est porté par la normalisation de l'étape 5 (énergie 2)
   specNoeud=ctx.createAnalyser(); specNoeud.fftSize=4096; specNoeud.smoothingTimeConstant=0.75; // analyseur du module 4 : FFT 4096 points, lissage temporel de 75 % (convolution temps réel inchangée)
   master.connect(specNoeud); specNoeud.connect(ctx.destination); // sortie unique : mixage maître → analyseur (transparent) → haut-parleurs
   const sep=ctx.createChannelSplitter(2); // séparateur stéréo du mixage maître (branche d'analyse uniquement, le chemin audio reste inchangé)
@@ -894,7 +908,7 @@ $("export").onclick=async ()=>{ // bouton d'export du rendu spatialisé
   let maxLen=0; // durée de la plus longue source (durée du mixage : chaque source boucle sur sa propre longueur)
   for(const s of sources) if(s.loaded) maxLen=Math.max(maxLen, s.buf.length); // longueur maximale parmi les sources chargées
   const off=new OfflineAudioContext(2, Math.ceil(maxLen+longueurFinale(sr)), sr); // contexte hors ligne stéréo (durée du plus long wav + queue du noyau réellement joué)
-  const master=off.createGain(); master.gain.value=0.5; master.connect(off.destination); // gain maître du mixage hors ligne
+  const master=off.createGain(); master.gain.value=1; master.connect(off.destination); // gain maître hors ligne à l'unité depuis la V4.3 (identique à la lecture : plus de marge de saturation)
   for(let i=0;i<3;i++){ // pour chaque source chargée
     if(!sources[i].loaded) continue; // source absente : ignorée
     const c2=off.createConvolver(); c2.normalize=false; // convolveur hors ligne, sans normalisation interne
@@ -925,9 +939,9 @@ $("export").onclick=async ()=>{ // bouton d'export du rendu spatialisé
 };
 function refreshButtons(){ // active/désactive les boutons selon l'état
   const ok=sofa && sources.some(s=>s.loaded); // lecture et export WAV : SOFA + au moins une source
-  $("play").disabled=!ok; $("play2").disabled=!ok; $("export").disabled=!ok; $("dist").disabled=!sofa; $("kombre").disabled=!sofa; $("gdist").disabled=!sofa; $("npts").disabled=!sofa; // lecture (les deux boutons), WAV, distance, ombre K, gain de distance, troncature (SOFA requis)
+  $("play").disabled=!ok; $("play2").disabled=!ok; $("export").disabled=!ok; $("dist").disabled=!sofa; $("kombre").disabled=!sofa; $("gdist").disabled=!sofa; $("npts").disabled=!sofa; $("spat").disabled=!sofa; // lecture (les deux boutons), WAV, distance, ombre K, gain de distance, troncature, spatialisation (SOFA requis)
   for(let i=0;i<3;i++) $("rot"+i).disabled=!(sofa && sources[i].loaded); // chaque case de rotation : SOFA + son de cette source
-  $("csv").disabled=!sofa; // l'export CSV ne nécessite que le SOFA
+  $("csv").disabled=!sofa || !$("spat").checked; // l'export CSV nécessite le SOFA et la spatialisation active (les coefficients doivent être ceux qui jouent réellement)
 }
 const _origUpdate=updateStats; // conserve la fonction d'origine
 updateStats=function(){ _origUpdate(); refreshButtons(); majMetriques(); }; // chaque mise à jour des stats rafraîchit aussi les boutons et les métriques ITD / ILD
@@ -1038,6 +1052,7 @@ function metriquesHRIR(L, R, f0, sr){ // mesure du couple HRIR dans la bande de 
 function majMetriques(){ // recalcule et affiche les métriques ITD / ILD de la source sélectionnée à 300 Hz et 1 kHz (temps réel à chaque changement)
   const el=$("metriques"); // panneau des métriques situé sous le bargraph
   if(!sofa){ el.textContent="Métriques ITD / ILD : en attente d'un fichier SOFA…"; return; } // pas de SOFA chargé : message d'attente
+  if($("spat").checked===false){ el.innerHTML="Spatialisation désactivée : mixage direct du mono sur les deux oreilles — ITD 0 ms · ILD 0 dB (référence de niveau, aucune convolution)."; return; } // bypass de l'étape 1 : pas de convolution, les métriques n'ont plus d'objet
   const az=+$("az"+active).value, elv=+$("el"+active).value, sr=ctx?ctx.sampleRate:sofa.sr; // position courante de la source sélectionnée et fréquence de travail
   const hr=getHRIR(az, elv, $("interp").checked); // ÉTAPE 1 — même acquisition que la chaîne : HRIR interpolé de la source sélectionnée
   const t=traiterHRIR(hr.L, hr.R, az, elv, sr); // ÉTAPES 2 à 7 — exactement les coefficients réellement convolvés (proximité, troncature, gain…)
