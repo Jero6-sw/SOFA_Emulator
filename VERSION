@@ -1,2 +1,2 @@
-4.2
-version 4.2 : point neutre du modèle de proximité à 100 % du curseur de distance (r = distance de mesure R0) — décocher le gain 1/r à 100 % ne change plus rien — 12/12/2026
+4.3
+version 4.3 : sortie au niveau du mixage direct du mono sur les deux oreilles — normalisation à énergie 2 (unitaire par oreille), gain maître à l'unité (fin de la marge −6 dB), case d'activation de la spatialisation à l'étape 1 (bypass direct) — 12/12/2026
