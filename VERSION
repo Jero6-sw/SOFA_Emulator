@@ -1,2 +1,2 @@
-"4.4"
-version 4.4 : égalisation en champ diffus à l'étape 2 (case à cocher, moyenne énergétique des positions du fichier, composée à phase nulle avec les filtres de proximité) — 12/12/2026
+"4.5"
+version 4.5 : lissage temporel des coefficients à chaud (fondu en demi-cosinus de 8 paliers de 12 ms entre noyaux successifs, case par source, module indépendant) — 12/12/2026
