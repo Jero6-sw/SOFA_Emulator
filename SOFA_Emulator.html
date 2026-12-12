@@ -171,14 +171,14 @@
         · Analyse spectrale temps réel (module 4)&nbsp;: bargraph stéréo du mixage en sortie (30 Hz à 16 kHz, −80 à 0 dB, canal gauche en bleu et canal droit en orange) avec maxima glissants sur 3 s, bouton lecture/stop dupliqué sous le bargraph et métriques ITD / ILD de la source sélectionnée recalculées à 300 Hz et 1 kHz (signe + : avance ou niveau supérieur à l'oreille gauche) — purement visuelles, sans effet sur le son ni sur les exports.<br>
         · Chaîne de traitement des coefficients en 7 étapes (acquisition, prétraitement 2a égalisation en champ diffus + 2b filtres de proximité, rééchantillonnage, troncature temporelle, normalisation d'énergie, gain de distance, quantification) — la normalisation est calculée sur la longueur finale vers une énergie de 2 (unitaire par oreille en moyenne), l'amplitude reste donc constante quel que soit le nombre d'échantillons et la sortie stéréo est au niveau de l'entrée mono envoyée direct sur les deux oreilles&nbsp;; identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.<br>
         · Niveau de sortie depuis la V4.3&nbsp;: gain maître du mixage à l'unité (plus de marge de saturation) et case « Activer la spatialisation » à l'étape 1 — décochée, chaque son mono est envoyé direct sur les deux oreilles (noyau identité, l'export WAV suit, l'export CSV est désactivé)&nbsp;: référence exacte du même fichier joué par un player, pour comparer à l'écoute.<br>
-        · Moteur de convolution FIR maison depuis la V4.6&nbsp;: en lecture, le ConvolverNode est remplacé par un AudioWorklet qui réplique exactement l'implémentation visée en DSP/FPGA (convolution directe, banc de coefficients actif + banc cible, historique d'entrée jamais réinitialisé) — les nouveaux coefficients sont chargés un par un dans le banc cible sans toucher au rendu, puis le banc actif converge bloc par bloc (fondu de 32 blocs de 128 échantillons ≈ 85 ms, case « Fondu des coefficients » par source sous la rotation, reprise depuis l'état courant si une nouvelle cible arrive en cours de transition, coefficients intermédiaires quantifiés sur la grille float16 du sélecteur de précision)&nbsp;; plus aucune réinitialisation du moteur à chaque changement de noyau&nbsp;: les craquements disparaissent&nbsp;; si l'AudioWorklet est indisponible (contexte non sécurisé ou vieux navigateur), repli automatique sur le ConvolverNode historique à bascule directe&nbsp;; exports WAV/CSV inchangés (mêmes coefficients cibles)&nbsp;: voir binaural_convolution.md.
+        · Moteur de convolution FIR maison depuis la V4.6&nbsp;: en lecture, le ConvolverNode est remplacé par un AudioWorklet qui réplique exactement l'implémentation visée en DSP/FPGA (convolution directe, banc de coefficients actif + banc cible, historique d'entrée jamais réinitialisé) — les nouveaux coefficients sont chargés un par un dans le banc cible sans toucher au rendu, puis le banc actif converge bloc par bloc (fondu de 32 blocs de 128 échantillons ≈ 85 ms, case « Fondu des coefficients » par source sous la rotation, reprise depuis l'état courant si une nouvelle cible arrive en cours de transition, coefficients intermédiaires quantifiés sur la grille float16 du sélecteur de précision)&nbsp;; plus aucune réinitialisation du moteur à chaque changement de noyau&nbsp;: les craquements disparaissent&nbsp;; case décochée = bascule directe de la banque au bloc suivant (le comportement du FPGA actuel) — elle aussi propre, car les craquements historiques venaient de la reconstruction du ConvolverNode, pas du saut de coefficients&nbsp;; si l'AudioWorklet est indisponible (contexte non sécurisé ou vieux navigateur), repli automatique sur le ConvolverNode historique à bascule directe&nbsp;; depuis la V4.7, le moteur est réenregistré à chaque changement de fréquence d'échantillonnage (le contexte audio est recréé) et la création du nœud est défensive&nbsp;; exports WAV/CSV inchangés (mêmes coefficients cibles)&nbsp;: voir binaural_convolution.md.
       </div>
     </div>
 
 <script>
 "use strict";
 /* ================= Version affichée en haut à gauche ================= */
-const VERSION="4.6"; // numéro de version GitHub de SOFA_Emulator (V4.6 : moteur de convolution FIR maison en AudioWorklet, miroir de l'implémentation DSP/FPGA — banc actif et banc cible, coefficients chargés un par un, fondu par blocs de 128 échantillons, repli ConvolverNode)
+const VERSION="4.7"; // numéro de version GitHub de SOFA_Emulator (V4.7 : correction de la V4.6 — réenregistrement du moteur FIR sur un contexte audio recréé par le sélecteur de fréquence, création défensive du nœud avec repli)
 const DATE_VERSION="12/12/2026"; // date de publication de cette version
 document.getElementById("ver").innerHTML=`<b>SOFA_Emulator v${VERSION}</b> · ${DATE_VERSION} · SOFA_Emulator`; // badge fixe en haut à gauche
 
@@ -906,15 +906,16 @@ class NoyauFIR extends AudioWorkletProcessor{ // processeur de convolution FIR d
 registerProcessor("noyau-fir", NoyauFIR); // enregistrement du processeur sous le nom utilisé par le thread principal
 `; // fin de la source du processeur : aucun fichier externe, le HTML reste unique
 let firOK=false; // vrai si le moteur maison est chargé (AudioWorklet), faux si le repli ConvolverNode est actif
-let moteurFIR=null; // promesse d'initialisation du moteur maison (null : pas encore tentée), résolue en vrai si chargé, faux si repli
-function initierMoteurFIR(){ // tente une seule fois par session de charger le processeur dans le contexte audio
-  if(!moteurFIR){ // pas encore tenté
-    moteurFIR=(async()=>{ // une seule promesse partagée par tous les appels
+let moteurFIR=null, moteurCtx=null; // promesse d'initialisation du moteur maison ET contexte audio sur lequel elle a été tentée (remise à zéro à chaque contexte recréé)
+function initierMoteurFIR(){ // tente une seule fois PAR CONTEXTE AUDIO de charger le processeur (le sélecteur de fréquence recrée le contexte : correction V4.7)
+  if(moteurCtx!==ctx){ moteurCtx=ctx; moteurFIR=null; } // contexte recréé (changement de fréquence d'échantillonnage) : l'enregistrement du processeur repart de zéro sur le nouveau contexte
+  if(!moteurFIR){ // pas encore tenté sur ce contexte
+    moteurFIR=(async()=>{ // une seule promesse partagée par tous les appels sur le même contexte
       try{ const u=URL.createObjectURL(new Blob([CODE_NOYAU_FIR],{type:"application/javascript"})); await ctx.audioWorklet.addModule(u); URL.revokeObjectURL(u); return true; } // module chargé depuis une URL d'objet blob : aucun fichier externe au dépôt
       catch(err){ return false; } // AudioWorklet indisponible (contexte non sécurisé ou vieux navigateur) : repli documenté dans les Notes
     })(); // fin de la fabrique de la promesse partagée
   }
-  return moteurFIR; // la promesse (partagée) est renvoyée à l'appelant
+  return moteurFIR; // la promesse (partagée pour ce contexte) est renvoyée à l'appelant
 }
 function installerNoyau(i, hr){ // point d'entrée unique de l'installation des coefficients d'une source : moteur maison (banc cible + fondu par blocs) ou ConvolverNode de repli (bascule directe)
   const n=nodes[i]; // nœuds de la source i
@@ -950,10 +951,13 @@ function startGraph(){ // construit le graphe : chaque source → son convolveur
     const hr=hrirBuffer(+$("az"+i).value, +$("el"+i).value, ctx.sampleRate); // HRIR initial de cette source (coefficients bruts + tampon de repli, précision du sélecteur incluse)
     let conv=null, fir=null; // convolveur de repli OU moteur FIR maison de cette source : un seul des deux est actif
     if(firOK){ // moteur maison chargé (V4.6) : AudioWorklet mono en entrée, sortie stéréo
-      fir=new AudioWorkletNode(ctx,"noyau-fir",{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2]}); // nœud du processeur de convolution maison
-      fir.port.postMessage({N:hr.N, cibG:hr.Lf, cibD:hr.Rf, q16:use16(), fondu:false, direct:true},[hr.Lf.buffer,hr.Rf.buffer]); // premier noyau : installation directe transférée sans copie, le moteur part de l'état exact avant le premier son rendu
-      fir.connect(gain); // chaînage : moteur FIR maison → gain source
-    } else { // repli : convolveur Web Audio historique
+      try{ // création défensive (V4.7) : si le processeur n'est pas enregistré sur ce contexte, repli silencieux sur le convolveur
+        fir=new AudioWorkletNode(ctx,"noyau-fir",{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2]}); // nœud du processeur de convolution maison
+        fir.port.postMessage({N:hr.N, cibG:hr.Lf, cibD:hr.Rf, q16:use16(), fondu:false, direct:true},[hr.Lf.buffer,hr.Rf.buffer]); // premier noyau : installation directe transférée sans copie, le moteur part de l'état exact avant le premier son rendu
+        fir.connect(gain); // chaînage : moteur FIR maison → gain source
+      }catch(err){ fir=null; } // échec inattendu : fir remis à zéro, le convolveur de repli ci-dessous prend le relais
+    }
+    if(!fir){ // repli : convolveur Web Audio historique (AudioWorklet indisponible ou création du nœud impossible)
       conv=ctx.createConvolver(); conv.normalize=false; // convolveur sans normalisation interne (on gère nous-mêmes)
       conv.buffer=hr.buf; // installation du noyau initial (bascule directe, unique)
       conv.connect(gain); // chaînage : convolveur → gain source
