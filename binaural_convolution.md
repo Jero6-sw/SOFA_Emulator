@@ -1,6 +1,6 @@
 # Convolution binaurale — principe, traitement mathématique et implémentations
 
-**SOFA_Emulator v3.7** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v3.8** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
 Ce document détaille la convolution binaurale telle qu'utilisée par l'émulateur : principe physique et mathématique, synoptique général du traitement, implémentation en **JavaScript/Web Audio** (celle du fichier `SOFA_Emulator.html`), et volet **DSP/FPGA** pour une éventuelle réalisation matérielle.
 
