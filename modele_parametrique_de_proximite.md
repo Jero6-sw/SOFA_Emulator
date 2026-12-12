@@ -1,8 +1,8 @@
 # Modèle paramétrique de proximité — considérations physiques et mathématiques
 
-**SOFA_Emulator v4.1** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v4.2** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
-Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V4.1) : curseur « Distance de rendu » (pourcentage) de l'étape 2 du module Rendu, actif en lecture, en export WAV et en export CSV ; le gain 1/r de l'étape 6 est neutralisable séparément par sa case à cocher.
+Ce document détaille les fondements physiques et mathématiques du modèle de proximité implémenté dans `SOFA_Emulator.html` (V4.2) : curseur « Distance de rendu » (pourcentage de la distance de mesure : 100 % = point neutre depuis la V4.2) de l'étape 2 du module Rendu, actif en lecture, en export WAV et en export CSV ; le gain 1/r de l'étape 6 est neutralisable séparément par sa case à cocher.
 
 ---
 
@@ -87,7 +87,7 @@ Le modèle géométrique pur ($K=1$) ne compte que le rapport $1/d$ des pression
 
 ### 4.4 Bornes de sécurité
 
-Chaque correction (gain et filtres de proximité) est bornée à $\pm 15$ dB : à $r = 0{,}25$ m avec $R_0 = 1{,}7$ m, le gain brut serait de $+16{,}6$ dB ; il est plafonné à $+15$ dB pour éviter les surprises de niveau en très proche. À 1 % ($r = 1$ cm, source à l'intérieur de la sphère de tête modélisée), le gain brut serait de $+44$ dB : tout sature aux bornes, et le régime obtenu est un **test de dégradation**, pas un rendu physique — c'est précisément l'usage prévu de la plage 1 % à 25 %.
+Chaque correction (gain et filtres de proximité) est bornée à $\pm 15$ dB : à $r = 0{,}25$ m ($\approx 15\ %$ du curseur) avec $R_0 = 1{,}7$ m, le gain brut serait de $+16{,}6$ dB ; il est plafonné à $+15$ dB pour éviter les surprises de niveau en très proche. À 1 % ($r = 1{,}7$ cm, source à l'intérieur de la sphère de tête modélisée), le gain brut serait de $+40$ dB : tout sature aux bornes, et le régime obtenu est un **test de dégradation**, pas un rendu physique — c'est précisément l'usage prévu de la plage 1 % à 25 %.
 
 ---
 
@@ -114,11 +114,11 @@ a_1 &= -2\left[(A-1) + (A+1)c_w\right] & a_2 &= (A+1) + (A-1)c_w - \alpha
 
 ### 5.2 Application à phase nulle (V4.0)
 
-Le biquad n'est **pas** appliqué par sa réponse impulsionnelle. Jusqu'à la V3.9, la RI minimum-phase du biquad était convoluée aux canaux : or un filtre d'amplitude minimum-phase entraîne un déphasage autour de sa fréquence de transition, et appliqué différemment à chaque oreille, il altérait l'ITD apparent dans le grave — à 90° et 25 % de distance, l'ITD mesuré à 300 Hz passait de −0,70 ms à −0,34 ms, alors que la solution exacte de la sphère rigide prédit un ITD de phase quasi constant avec la distance (≈ 3a/c ≈ 0,77 ms à 90°).
+Le biquad n'est **pas** appliqué par sa réponse impulsionnelle. Jusqu'à la V3.9, la RI minimum-phase du biquad était convoluée aux canaux : or un filtre d'amplitude minimum-phase entraîne un déphasage autour de sa fréquence de transition, et appliqué différemment à chaque oreille, il altérait l'ITD apparent dans le grave — à 90° et 25 cm de distance rendue (25 % de l'échelle antérieure à la V4.2), l'ITD mesuré à 300 Hz passait de −0,70 ms à −0,34 ms, alors que la solution exacte de la sphère rigide prédit un ITD de phase quasi constant avec la distance (≈ 3a/c ≈ 0,77 ms à 90°).
 
 Depuis la V4.0, seule la **réponse en amplitude** $|H(f)|$ du biquad est appliquée, **à phase nulle** : le canal paddé de zéros (taille $M$, puissance de 2 ≥ $N + 2L_{PROX}$) est transformé par FFT, chaque bin est multiplié par le module $|H|$ — spectre réel et pair, la symétrie hermitienne du canal est préservée et le résultat est réel — puis la FFT inverse restitue le canal corrigé, fenêtré aux mêmes $N' = N + L_{PROX} - 1$ échantillons que la convolution historique (l'enroulement circulaire reste hors de la fenêtre utile).
 
-L'ILD de proximité est strictement identique (même module, gain à DC exact) ; l'ITD ne varie pratiquement plus avec la distance (artefact résiduel < 0,08 ms à 25 %, dû à la coupure du pré-écho non causal à $n=0$, limite inhérente à tout filtre à phase nulle appliqué à un signal débutant à $n=0$).
+L'ILD de proximité est strictement identique (même module, gain à DC exact) ; l'ITD ne varie pratiquement plus avec la distance (artefact résiduel < 0,08 ms à 25 cm, encore plus faible aux 25 % du curseur de la V4.2, $r = 42{,}5$ cm, mesuré à 0,06 ms, dû à la coupure du pré-écho non causal à $n=0$, limite inhérente à tout filtre à phase nulle appliqué à un signal débutant à $n=0$).
 
 ### 5.3 Prétraitement du HRIR
 
@@ -166,13 +166,13 @@ Le rendu hors ligne (`OfflineAudioContext`) passe par le même `hrirBuffer()` : 
 | Constante | Valeur défaut | Rôle / calibrage |
 |---|---|---|
 | `TETE_A` ($a$) | 0,0875 m | rayon de tête ; mesurable sur le maillage 3D du sujet (HUTUBS) |
-| `R0` | 1,7 m | distance de mesure de la HRTF ; **à ajuster selon le fichier utilisé** (HUTUBS ≈ 1,7 m, vérifier la documentation du jeu ; l'erreur n'affecte que le gain global, pas l'ILD) |
+| `R0` | 1,7 m | distance de mesure de la HRTF ; **à ajuster selon le fichier utilisé** (HUTUBS ≈ 1,7 m, vérifier la documentation du jeu ; l'erreur n'affecte que le gain global, pas l'ILD) ; depuis la V4.2, 100 % du curseur correspond exactement à $R_0$ (point neutre) |
 | `K_OMBRE` ($K$) | 1,5 | coefficient d'ombre : **réglable au curseur de l'étape 2 depuis la V4.1** (0 à 3, défaut 1,5 ; 1 = géométrie pure, 2–2,5 = données de Brungart) |
 | `FREQ_PROX` ($f_0$) | 350 Hz | fréquence de transition du filtre de proximité (correction pleine en dessous, nulle au-dessus de ~1 kHz) |
 | `L_PROX` | 512 échant. | longueur de la queue de correction de proximité (~10,7 ms à 48 kHz) |
 | borne | ±15 dB | plafond de sécurité de chaque correction |
 
-Plage du curseur : 1 % à 200 % (pas 1 % ; distance $r$ = pourcentage/100, soit 0,01 à 2 m). En dessous de ~9 % ($r < a$, rayon de tête), la source entre dans la sphère modélisée : toutes les corrections saturent à $\pm 15$ dB et le régime est un test de dégradation, pas un rendu physique. À $r \geq 1{,}5$ m, toutes les corrections sont < 1 dB : l'effet s'éteint naturellement, sans fondu artificiel. Le gain de distance (1/r, point 6 de la chaîne) peut être neutralisé par la case à cocher « Appliquer le gain 1/r » : les filtres de proximité restent appliqués, seule la composante 1/r est retirée (test A/B immédiat à l'écoute).
+Plage du curseur : 1 % à 200 % (pas 1 % ; depuis la V4.2, distance $r = R_0 \times$ pourcentage/100, soit 0,017 à 3,4 m ; **100 % = $R_0$ = point neutre exact** : gain nul et corrections nulles dans toute direction, décocher la case du gain 1/r n'y change rien). En dessous de ~5 % ($r < a$, rayon de tête), la source entre dans la sphère modélisée : toutes les corrections saturent à $\pm 15$ dB et le régime est un test de dégradation, pas un rendu physique. À $r \geq 1{,}5$ m ($\geq 88\ %$ du curseur), toutes les corrections sont < 1 dB : l'effet s'éteint naturellement, sans fondu artificiel. Le gain de distance (1/r, point 6 de la chaîne) peut être neutralisé par la case à cocher « Appliquer le gain 1/r » : les filtres de proximité restent appliqués, seule la composante 1/r est retirée (test A/B immédiat à l'écoute).
 
 ---
 
@@ -183,6 +183,7 @@ Plage du curseur : 1 % à 200 % (pas 1 % ; distance $r$ = pourcentage/100, soit 
 | Source devant (0°), 25 cm | corrections symétriques, gain +15 dB (plafonné) | $c_L = c_R = -0{,}74$ dB, gain +15 dB ✓ |
 | Source latérale (90°), 25 cm | oreille proche boostée, opposée atténuée | $c_R = +4{,}92$, $c_L = -3{,}26$, ILD grave **8,18 dB** ✓ |
 | À la distance de mesure $R_0$ (toute direction) | corrections nulles | $c_L = c_R = 0$ exactement (0°, 37°/−42°, 90°) ✓ |
+| Point neutre à 100 % du curseur (V4.2, toute direction) | gain 0 dB, corrections nulles, A/B sans effet | $g = 0$, $c_L = c_R = 0$ à $10^{-9}$ près, noyaux identiques, énergie 1,00 ✓ |
 | À 2 m | effet résiduel négligeable | ±0,1 dB, gain −1,41 dB ✓ |
 | Gain DC du filtre de proximité | $10^{c/20}$ | exact au centième de dB ✓ |
 | Longueur de canal prétraité | $256 + 511 = 767$ | 767 ✓ |
