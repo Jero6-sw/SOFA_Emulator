@@ -1,2 +1,2 @@
-"4.5"
-version 4.5 : lissage temporel des coefficients à chaud (fondu en demi-cosinus de 8 paliers de 12 ms entre noyaux successifs, case par source, module indépendant) — 12/12/2026
+"4.6"
+version 4.6 : moteur de convolution FIR maison en AudioWorklet, miroir exact de l'implémentation DSP/FPGA — banc actif et banc cible, coefficients chargés un par un, fondu par blocs de 128 échantillons, repli ConvolverNode — 12/12/2026
