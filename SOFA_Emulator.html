@@ -171,6 +171,7 @@
         · Analyse spectrale temps réel (module 4)&nbsp;: bargraph stéréo du mixage en sortie (30 Hz à 16 kHz, −80 à 0 dB, canal gauche en bleu et canal droit en orange) avec maxima glissants sur 3 s, bouton lecture/stop dupliqué sous le bargraph et métriques ITD / ILD de la source sélectionnée recalculées à 300 Hz et 1 kHz (signe + : avance ou niveau supérieur à l'oreille gauche) — purement visuelles, sans effet sur le son ni sur les exports.<br>
         · Chaîne de traitement des coefficients en 7 étapes (acquisition, prétraitement 2a égalisation en champ diffus + 2b filtres de proximité, rééchantillonnage, troncature temporelle, normalisation d'énergie, gain de distance, quantification) — la normalisation est calculée sur la longueur finale vers une énergie de 2 (unitaire par oreille en moyenne), l'amplitude reste donc constante quel que soit le nombre d'échantillons et la sortie stéréo est au niveau de l'entrée mono envoyée direct sur les deux oreilles&nbsp;; identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.<br>
         · Niveau de sortie depuis la V4.3&nbsp;: gain maître du mixage à l'unité (plus de marge de saturation) et case « Activer la spatialisation » à l'étape 1 — décochée, chaque son mono est envoyé direct sur les deux oreilles (noyau identité, l'export WAV suit, l'export CSV est désactivé)&nbsp;: référence exacte du même fichier joué par un player, pour comparer à l'écoute.<br>
+        · Bouton « Position aléatoire » par source (V4.8)&nbsp;: tire azimut et élévation uniformes dans leurs plages (±180°, ±90°) et applique la direction immédiatement, pendant ou hors lecture&nbsp;; grisé tant que la source n'est pas chargée et pendant la rotation automatique de cette source (la rotation garde la main sur l'azimut).<br>
         · Moteur de convolution FIR maison depuis la V4.6&nbsp;: en lecture, le ConvolverNode est remplacé par un AudioWorklet qui réplique exactement l'implémentation visée en DSP/FPGA (convolution directe, banc de coefficients actif + banc cible, historique d'entrée jamais réinitialisé) — les nouveaux coefficients sont chargés un par un dans le banc cible sans toucher au rendu, puis le banc actif converge bloc par bloc (fondu de 32 blocs de 128 échantillons ≈ 85 ms, case « Fondu des coefficients » par source sous la rotation, reprise depuis l'état courant si une nouvelle cible arrive en cours de transition, coefficients intermédiaires quantifiés sur la grille float16 du sélecteur de précision)&nbsp;; plus aucune réinitialisation du moteur à chaque changement de noyau&nbsp;: les craquements disparaissent&nbsp;; case décochée = bascule directe de la banque au bloc suivant (le comportement du FPGA actuel) — elle aussi propre, car les craquements historiques venaient de la reconstruction du ConvolverNode, pas du saut de coefficients&nbsp;; si l'AudioWorklet est indisponible (contexte non sécurisé ou vieux navigateur), repli automatique sur le ConvolverNode historique à bascule directe&nbsp;; depuis la V4.7, le moteur est réenregistré à chaque changement de fréquence d'échantillonnage (le contexte audio est recréé) et la création du nœud est défensive&nbsp;; exports WAV/CSV inchangés (mêmes coefficients cibles)&nbsp;: voir binaural_convolution.md.
       </div>
     </div>
@@ -178,7 +179,7 @@
 <script>
 "use strict";
 /* ================= Version affichée en haut à gauche ================= */
-const VERSION="4.7"; // numéro de version GitHub de SOFA_Emulator (V4.7 : correction de la V4.6 — réenregistrement du moteur FIR sur un contexte audio recréé par le sélecteur de fréquence, création défensive du nœud avec repli)
+const VERSION="4.8"; // numéro de version GitHub de SOFA_Emulator (V4.8 : bouton « Position aléatoire » par source, azimut et élévation tirés au hasard, grisé pendant la rotation automatique de la source)
 const DATE_VERSION="12/12/2026"; // date de publication de cette version
 document.getElementById("ver").innerHTML=`<b>SOFA_Emulator v${VERSION}</b> · ${DATE_VERSION} · SOFA_Emulator`; // badge fixe en haut à gauche
 
@@ -403,6 +404,7 @@ function msg(t,good){ const m=$("msg"); m.textContent=t||""; m.className="msg"+(
     html+=`<input type="range" id="az${i}" min="-180" max="180" step="1" value="0" disabled>`; // curseur d'azimut (désactivé tant que non chargé)
     html+=`<label class="row">Élévation <span id="elV${i}">0°</span></label>`; // étiquette + valeur d'élévation
     html+=`<input type="range" id="el${i}" min="-90" max="90" step="1" value="0" disabled>`; // curseur d'élévation
+    html+=`<button id="alea${i}" disabled>🎲 Position aléatoire</button>`; // bouton V4.8 : tire azimut et élévation au hasard pour cette source (grisé pendant la rotation automatique)
     html+=`<label class="row">Gain <span id="gV${i}">0 dB</span></label>`; // étiquette + valeur de gain
     html+=`<input type="range" id="gain${i}" min="-24" max="12" step="1" value="0" disabled>`; // curseur de gain
     html+=`<div class="check" style="margin-top:10px"><input type="checkbox" id="rot${i}" disabled><label for="rot${i}">Rotation automatique de cette source (+2°/100 ms)</label></div>`; // case de rotation indépendante propre à la source i
@@ -449,6 +451,11 @@ for(let i=0;i<3;i++){ // pour chaque source, on installe le même jeu de gestion
     }catch(err){ msg("Erreur audio ("+"ABC"[I]+") : "+err.message); } // erreur de décodage affichée
   };
   ["az"+I,"el"+I].forEach(id=>$(id).oninput=()=>sync()); // azimut/élévation : synchronisation globale (étiquettes, cercle, HRIR)
+  $("alea"+I).onclick=()=>{ // bouton « Position aléatoire » (V4.8) : direction tirée au hasard pour cette source
+    $("az"+I).value=Math.round(Math.random()*360-180); // azimut uniforme dans [−180, +180] (convention UI horaire)
+    $("el"+I).value=Math.round(Math.random()*180-90); // élévation uniforme dans [−90, +90]
+    sync(); // applique immédiatement (étiquettes, cercle, HRIR à chaud si lecture)
+  };
   $("gain"+I).oninput=()=>{ // gain : étiquette + mise à jour à chaud si lecture en cours
     $("gV"+I).textContent=$("gain"+I).value+" dB"; // étiquette de gain
     if(nodes[I]&&nodes[I].gain) nodes[I].gain.gain.value=Math.pow(10,(+$("gain"+I).value)/20); // gain du nœud ajusté sans reconstruire le graphe
@@ -1002,6 +1009,7 @@ for(let i=0;i<3;i++){ // pour chaque source (A, B, C)
         sync(); // rafraîchit l'interface (étiquettes, cercle, HRIR à chaud)
       },100); // période du minuteur
     }
+    updateStats(); // rafraîchit l'état des boutons : le tirage aléatoire (V4.8) est figé pendant la rotation
   };
 }
 
@@ -1089,7 +1097,7 @@ $("export").onclick=async ()=>{ // bouton d'export du rendu spatialisé
 function refreshButtons(){ // active/désactive les boutons selon l'état
   const ok=sofa && sources.some(s=>s.loaded); // lecture et export WAV : SOFA + au moins une source
   $("play").disabled=!ok; $("play2").disabled=!ok; $("export").disabled=!ok; $("dist").disabled=!sofa; $("kombre").disabled=!sofa; $("gdist").disabled=!sofa; $("npts").disabled=!sofa; $("spat").disabled=!sofa; $("eqdf").disabled=!sofa; // lecture (les deux boutons), WAV, distance, ombre K, gain de distance, troncature, spatialisation, égalisation champ diffus (SOFA requis)
-  for(let i=0;i<3;i++){ $("rot"+i).disabled=!(sofa && sources[i].loaded); $("liss"+i).disabled=!(sofa && sources[i].loaded); } // chaque case de rotation et de lissage : SOFA + son de cette source
+  for(let i=0;i<3;i++){ const off=!(sofa && sources[i].loaded); $("rot"+i).disabled=off; $("liss"+i).disabled=off; $("alea"+i).disabled=off || $("rot"+i).checked; } // rotation et fondu : SOFA + son de cette source ; bouton aléatoire (V4.8) en plus grisé pendant la rotation automatique
   $("csv").disabled=!sofa || !$("spat").checked; // l'export CSV nécessite le SOFA et la spatialisation active (les coefficients doivent être ceux qui jouent réellement)
 }
 const _origUpdate=updateStats; // conserve la fonction d'origine
