@@ -1,2 +1,2 @@
-"4.9"
-version 4.9 : bloc Compatibilités sous les Notes, indicateur du moteur de rendu (FIR maison ou ConvolverNode) par source dans le module 4 — 12/12/2026
+"4.10"
+version 4.10 : page locale file:// — module FIR rechargé en URL data: si le blob: est refusé par Edge/Chromium, indicateur précisant le genre d'URL et le motif d'un repli — 12/12/2026
