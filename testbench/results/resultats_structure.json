@@ -1,10 +1,10 @@
 {
-  "test": "Structure du fichier publié (V4.10)",
-  "passes": 12,
+  "test": "Structure du fichier publié (V4.11)",
+  "passes": 14,
   "echecs": 0,
   "mesures": {
-    "lignesScript": 1055,
-    "ids": 44,
+    "lignesScript": 1086,
+    "ids": 49,
     "erreurSyntaxe": ""
   },
   "cas": [
@@ -22,8 +22,8 @@
     },
     {
       "nom": "aucun identifiant dupliqué dans le fichier",
-      "attendu": 44,
-      "obtenu": 44,
+      "attendu": 49,
+      "obtenu": 49,
       "ok": true
     },
     {
@@ -57,6 +57,18 @@
       "ok": true
     },
     {
+      "nom": "sélecteur de mode d'export CSV (mesurées/interpolées) et champs de pas présents",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "grille interpolée : compression azimutale en cos(élévation) vers les pôles",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
       "nom": "case de fondu placée APRÈS la case de rotation automatique (blocs source)",
       "attendu": true,
       "obtenu": true,
@@ -76,8 +88,8 @@
     },
     {
       "nom": "constante VERSION du script",
-      "attendu": "4.10",
-      "obtenu": "4.10",
+      "attendu": "4.11",
+      "obtenu": "4.11",
       "ok": true
     }
   ]
