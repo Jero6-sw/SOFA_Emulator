@@ -1,5 +1,5 @@
 "use strict";
-/* Campagne du moteur de convolution FIR maison (V4.6), exécutée sur le script PUBLIÉ de ../SOFA_Emulator.html. */
+/* Campagne du moteur de convolution FIR maison (V4.6 → V4.10), exécutée sur le script PUBLIÉ de ../SOFA_Emulator.html. */
 /* Le processeur AudioWorklet est extrait du gabarit CODE_NOYAU_FIR et piloté BLOC PAR BLOC dans une machine */
 /* virtuelle (AudioWorkletProcessor et registerProcessor factices) : premier noyau direct, loi de convergence */
 /* act→cible en P blocs exactement, reprise depuis l'état courant, quantification float16 des coefficients fondus, */
@@ -7,12 +7,14 @@
 /* Côté thread principal : message complet d'installation via installerNoyau (bancs transférés, case de fondu) */
 /* et repli ConvolverNode. Depuis la V4.7 : le processeur est réenregistré quand le sélecteur de fréquence recrée */
 /* le contexte audio (l'ancienne promesse d'enregistrement périmée laissait la lecture morte). */
+/* Depuis la V4.10 : blob: refusé par le chargeur de worklet (page locale file:// sur Edge/Chromium) */
+/* → rechargement en URL data: portant exactement le code du processeur, motif mémorisé si double refus. */
 /* Le moteur testé est EXACTEMENT celui que publiera le fichier, miroir de la cible DSP/FPGA. */
 
 const E=(typeof require==="function"&&typeof module!=="undefined")?require("./extraire_script.js"):globalThis.__EXTRAIRE__; // chargement de la bibliothèque d'extraction (Node ou bac à sable)
 const fs=(typeof require==="function")?require("fs"):null; // module standard, accès au fichier publié
 
-function run(){ // exécute tous les cas de test et renvoie le rapport
+async function run(){ // exécute tous les cas de test et renvoie le rapport (asynchrone : la section K attend les refus de addModule)
   const cas=[]; // liste des vérifications
   const verif=(nom,attendu,obtenu,tol)=>{ // enregistre une vérification : nom, attendu, obtenu, tolérance absolue
     const ok = tol===undefined ? attendu===obtenu : Math.abs(obtenu-attendu)<=tol; // égalité stricte ou tolérance
@@ -141,16 +143,35 @@ function run(){ // exécute tous les cas de test et renvoie le rapport
   init.setCtx(ctxB); // le sélecteur de fréquence recrée le contexte sous les pieds du module
   init.initierMoteurFIR(); // relance de la lecture sur le NOUVEAU contexte
   verif("contexte recréé : le processeur est réenregistré sur le nouveau contexte (correction V4.7)", true, nbModules===2); // sans correction, la promesse périmée laissait la lecture morte
+  // ---- K. page locale file:// : le blob: du module est refusé par le chargeur de worklet (Edge/Chromium) → rechargement en URL data: (correction V4.10) ----
+  const prefixeData="data:text/javascript;charset=utf-8,"; // préfixe de l'URL data: construite par le module V4.10
+  let urls=[]; // URLs successives reçues par addModule du contexte factice
+  const vmData=new Function("ctx0","URL","Blob","console",
+    "let ctx=ctx0;\n"+ // contexte audio mutable, comme dans le script publié
+    texteMod+"\n"+ // module tel que publié (V4.10 : double essai blob: puis data:, motif mémorisé)
+    "return {initierMoteurFIR:initierMoteurFIR, CODE_NOYAU_FIR:CODE_NOYAU_FIR, etat:()=>({charge:moteurCharge, erreur:firErreur})};"); // API : init, code du processeur et état interne du moteur
+  const ctxRefus={audioWorklet:{addModule:async u=>{ urls.push(u); if(urls.length===1) throw new Error("AbortError: Failed to load worklet module script: blob:null/…"); }}}; // contexte factice Edge/Chromium sur page locale : le blob: est refusé, le data: est accepté
+  const apiD=vmData(ctxRefus,URLM,class{},console); // instanciation sur le contexte refuseur (Blob factice, URL d'objet stub)
+  const okD=await apiD.initierMoteurFIR(); // tentative complète : blob refusé, puis data accepté (promesse attendue jusqu'au bout)
+  verif("blob: refusé (page locale Edge/Chromium) : rechargement en URL data: et moteur FIR actif (correction V4.10)", true, okD===true && urls.length===2 && urls[1].startsWith(prefixeData) && apiD.etat().charge==="data"); // sans la correction, le premier refus basculait toute la lecture en repli ConvolverNode
+  verif("l'URL data: porte EXACTEMENT le code du processeur (décodage identique)", true, decodeURIComponent(urls[1].slice(prefixeData.length))===apiD.CODE_NOYAU_FIR); // le module data: doit être le processeur publié, au caractère près
+  let nAppels=0; // compteur d'appels addModule du contexte doublement refuseur
+  const ctxDouble={audioWorklet:{addModule:async()=>{ nAppels++; throw new Error(nAppels===1?"AbortError: Failed to load worklet module script: blob:null/…":"NotAllowedError"); }}}; // contexte factice : blob refusé avec son message typique, PUIS data refusé (AudioWorklet réellement indisponible)
+  const apiE=vmData(ctxDouble,URLM,class{},console); // nouvelle instance, état interne vierge
+  const okE=await apiE.initierMoteurFIR(); // double refus : repli documenté vers le ConvolverNode
+  verif("double refus : repli ConvolverNode et motif complet mémorisé pour l'indicateur du module 4", true, okE===false && !!apiE.etat().erreur && apiE.etat().erreur.includes("blob:null") && apiE.etat().erreur.includes("NotAllowedError")); // l'indicateur pourra nommer les DEUX refus, blob: en premier
   const passes=cas.filter(c=>c.ok).length; // nombre de vérifications réussies
-  return { test:"Moteur de convolution FIR maison (V4.6/V4.7)", passes, echecs:cas.length-passes, cas }; // rapport complet
+  return { test:"Moteur de convolution FIR maison (V4.6/V4.7/V4.10)", passes, echecs:cas.length-passes, cas }; // rapport complet
 }
 
 if (typeof module!=="undefined" && module.exports) module.exports={run}; // export Node.js
 
 /* Exécution en ligne de commande : node test_moteur_fir.js */
 if (typeof require==="function" && require.main===module){ // si lancé directement
-  const r=run(); // exécution des tests
-  fs.writeFileSync("results/resultats_moteur_fir.json", JSON.stringify(r,null,2)); // sauvegarde du rapport
-  console.log(r.passes+" réussites / "+r.echecs+" échecs"); // résumé console
+  (async()=>{ // la campagne est asynchrone (section K : refus de addModule attendus)
+    const r=await run(); // exécution des tests
+    fs.writeFileSync("results/resultats_moteur_fir.json", JSON.stringify(r,null,2)); // sauvegarde du rapport
+    console.log(r.passes+" réussites / "+r.echecs+" échecs"); // résumé console
+  })(); // appel immédiat de la boucle asynchrone
 }
 
