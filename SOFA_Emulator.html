@@ -173,7 +173,7 @@
         · Chaîne de traitement des coefficients en 7 étapes (acquisition, prétraitement 2a égalisation en champ diffus + 2b filtres de proximité, rééchantillonnage, troncature temporelle, normalisation d'énergie, gain de distance, quantification) — la normalisation est calculée sur la longueur finale vers une énergie de 2 (unitaire par oreille en moyenne), l'amplitude reste donc constante quel que soit le nombre d'échantillons et la sortie stéréo est au niveau de l'entrée mono envoyée direct sur les deux oreilles&nbsp;; identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.<br>
         · Niveau de sortie depuis la V4.3&nbsp;: gain maître du mixage à l'unité (plus de marge de saturation) et case « Activer la spatialisation » à l'étape 1 — décochée, chaque son mono est envoyé direct sur les deux oreilles (noyau identité, l'export WAV suit, l'export CSV est désactivé)&nbsp;: référence exacte du même fichier joué par un player, pour comparer à l'écoute.<br>
         · Bouton « Position aléatoire » par source (V4.8)&nbsp;: tire azimut et élévation uniformes dans leurs plages (±180°, ±90°) et applique la direction immédiatement, pendant ou hors lecture&nbsp;; grisé tant que la source n'est pas chargée et pendant la rotation automatique de cette source (la rotation garde la main sur l'azimut).<br>
-        · Moteur de convolution FIR maison depuis la V4.6&nbsp;: en lecture, le ConvolverNode est remplacé par un AudioWorklet qui réplique exactement l'implémentation visée en DSP/FPGA (convolution directe, banc de coefficients actif + banc cible, historique d'entrée jamais réinitialisé) — les nouveaux coefficients sont chargés un par un dans le banc cible sans toucher au rendu, puis le banc actif converge bloc par bloc (fondu de 32 blocs de 128 échantillons ≈ 85 ms, case « Fondu des coefficients » par source sous la rotation, reprise depuis l'état courant si une nouvelle cible arrive en cours de transition, coefficients intermédiaires quantifiés sur la grille float16 du sélecteur de précision)&nbsp;; plus aucune réinitialisation du moteur à chaque changement de noyau&nbsp;: les craquements disparaissent&nbsp;; case décochée = bascule directe de la banque au bloc suivant (le comportement du FPGA actuel) — elle aussi propre, car les craquements historiques venaient de la reconstruction du ConvolverNode, pas du saut de coefficients&nbsp;; si l'AudioWorklet est indisponible (contexte non sécurisé ou vieux navigateur), repli automatique sur le ConvolverNode historique à bascule directe&nbsp;; depuis la V4.7, le moteur est réenregistré à chaque changement de fréquence d'échantillonnage (le contexte audio est recréé) et la création du nœud est défensive&nbsp;; exports WAV/CSV inchangés (mêmes coefficients cibles)&nbsp;: voir binaural_convolution.md.
+        · Moteur de convolution FIR maison depuis la V4.6&nbsp;: en lecture, le ConvolverNode est remplacé par un AudioWorklet qui réplique exactement l'implémentation visée en DSP/FPGA (convolution directe, banc de coefficients actif + banc cible, historique d'entrée jamais réinitialisé) — les nouveaux coefficients sont chargés un par un dans le banc cible sans toucher au rendu, puis le banc actif converge bloc par bloc (fondu de 32 blocs de 128 échantillons ≈ 85 ms, case « Fondu des coefficients » par source sous la rotation, reprise depuis l'état courant si une nouvelle cible arrive en cours de transition, coefficients intermédiaires quantifiés sur la grille float16 du sélecteur de précision)&nbsp;; plus aucune réinitialisation du moteur à chaque changement de noyau&nbsp;: les craquements disparaissent&nbsp;; case décochée = bascule directe de la banque au bloc suivant (le comportement du FPGA actuel) — elle aussi propre, car les craquements historiques venaient de la reconstruction du ConvolverNode, pas du saut de coefficients&nbsp;; si l'AudioWorklet est indisponible (contexte non sécurisé ou vieux navigateur), repli automatique sur le ConvolverNode historique à bascule directe&nbsp;; depuis la V4.7, le moteur est réenregistré à chaque changement de fréquence d'échantillonnage (le contexte audio est recréé) et la création du nœud est défensive&nbsp;; depuis la V4.10, un module refusé en URL blob: (page locale file:// sur Edge/Chromium) est retenté en URL data:, et l'indicateur du module 4 précise le genre d'URL chargé et le motif d'un éventuel repli&nbsp;; exports WAV/CSV inchangés (mêmes coefficients cibles)&nbsp;: voir binaural_convolution.md.
       </div>
     </div>
 <div class="card" style="margin-top:20px">
@@ -182,6 +182,7 @@
         · Le support dépend du <b>moteur de navigateur, pas du système</b>&nbsp;: Windows, macOS, Linux et Android sont couverts dès que le navigateur l'est — le fichier est un HTML unique, sans installation ni plugin.<br>
         · Moteur FIR maison (AudioWorklet)&nbsp;: navigateur récent requis — Chrome/Edge 66+/79+, Firefox 76+, Safari 14.1+ (donc iOS 14.5+ et macOS récents), Samsung Internet et WebView Android modernes.<br>
         · Repli automatique ConvolverNode&nbsp;: navigateur plus ancien, ou page servie en HTTP non sécurisé (l'AudioWorklet exige un contexte sécurisé) — mêmes coefficients, même son, mais bascule directe sans fondu&nbsp;; le moteur réellement utilisé par chaque source est affiché en lecture dans le module 4 (V4.9).<br>
+        · Page locale (file://) depuis la V4.10&nbsp;: sur Edge/Chromium, le chargeur de worklet refuse l'URL blob: du module (origine nulle «&nbsp;blob:null/…&nbsp;», alors que Firefox l'accepte) — l'émulateur retente alors un chargement en URL data: et le moteur FIR maison reste actif&nbsp;; l'indicateur du module 4 précise le genre d'URL chargé (blob ou data) et, en cas de repli, le motif exact des deux refus.<br>
         · Réserves pratiques&nbsp;: sur iOS/Android, le navigateur exige un geste utilisateur avant toute sortie audio (le clic sur « ▶ Lecture » suffit)&nbsp;; en configuration pleine (3 sources, coefficients complets, ≈ 221 MMAC/s), un vieux mobile peut peiner — la troncature de l'étape 4 et la réduction du nombre de sources ramènent la charge à un niveau confortable pour le mobile.<br>
       </div>
     </div>
@@ -189,7 +190,7 @@
 <script>
 "use strict";
 /* ================= Version affichée en haut à gauche ================= */
-const VERSION="4.9"; // numéro de version GitHub de SOFA_Emulator (V4.9 : bloc Compatibilités sous les Notes, indicateur du moteur de rendu — FIR maison ou ConvolverNode — par source dans le module 4)
+const VERSION="4.10"; // numéro de version GitHub de SOFA_Emulator (V4.10 : page locale file:// — si l'URL blob: du module FIR est refusée par Edge/Chromium, rechargement en URL data: ; l'indicateur du module 4 précise le genre d'URL chargé et le motif d'un repli)
 const DATE_VERSION="12/12/2026"; // date de publication de cette version
 document.getElementById("ver").innerHTML=`<b>SOFA_Emulator v${VERSION}</b> · ${DATE_VERSION} · SOFA_Emulator`; // badge fixe en haut à gauche
 
@@ -923,13 +924,17 @@ class NoyauFIR extends AudioWorkletProcessor{ // processeur de convolution FIR d
 registerProcessor("noyau-fir", NoyauFIR); // enregistrement du processeur sous le nom utilisé par le thread principal
 `; // fin de la source du processeur : aucun fichier externe, le HTML reste unique
 let firOK=false; // vrai si le moteur maison est chargé (AudioWorklet), faux si le repli ConvolverNode est actif
-let moteurFIR=null, moteurCtx=null; // promesse d'initialisation du moteur maison ET contexte audio sur lequel elle a été tentée (remise à zéro à chaque contexte recréé)
+let moteurFIR=null, moteurCtx=null, moteurCharge="", firErreur=null; // promesse d'initialisation du moteur maison, contexte sur lequel elle a été tentée, genre d'URL qui a chargé le module (blob ou data) et motif d'un éventuel double refus
 function initierMoteurFIR(){ // tente une seule fois PAR CONTEXTE AUDIO de charger le processeur (le sélecteur de fréquence recrée le contexte : correction V4.7)
   if(moteurCtx!==ctx){ moteurCtx=ctx; moteurFIR=null; } // contexte recréé (changement de fréquence d'échantillonnage) : l'enregistrement du processeur repart de zéro sur le nouveau contexte
   if(!moteurFIR){ // pas encore tenté sur ce contexte
     moteurFIR=(async()=>{ // une seule promesse partagée par tous les appels sur le même contexte
-      try{ const u=URL.createObjectURL(new Blob([CODE_NOYAU_FIR],{type:"application/javascript"})); await ctx.audioWorklet.addModule(u); URL.revokeObjectURL(u); return true; } // module chargé depuis une URL d'objet blob : aucun fichier externe au dépôt
-      catch(err){ return false; } // AudioWorklet indisponible (contexte non sécurisé ou vieux navigateur) : repli documenté dans les Notes
+      firErreur=null; moteurCharge=""; // remise à zéro du genre d'URL et du motif avant chaque tentative sur ce contexte
+      try{ const u=URL.createObjectURL(new Blob([CODE_NOYAU_FIR],{type:"application/javascript"})); await ctx.audioWorklet.addModule(u); URL.revokeObjectURL(u); moteurCharge="blob"; return true; } // premier essai : module chargé depuis une URL d'objet blob, aucun fichier externe au dépôt
+      catch(errBlob){ // blob: refusé — page locale file:// sur Edge/Chromium : l'origine nulle rend blob:null/… illisible pour le chargeur de worklet (Firefox l'accepte)
+        try{ const d="data:text/javascript;charset=utf-8,"+encodeURIComponent(CODE_NOYAU_FIR); await ctx.audioWorklet.addModule(d); moteurCharge="data"; return true; } // V4.10 : deuxième essai en URL data: — le code du processeur est embarqué dans l'URL elle-même
+        catch(errData){ firErreur=(errBlob&&errBlob.message?errBlob.message:"blob refusé")+" ; "+(errData&&errData.message?errData.message:"data refusé"); return false; } // AudioWorklet indisponible : repli documenté, les DEUX refus mémorisés pour l'indicateur du module 4
+      }
     })(); // fin de la fabrique de la promesse partagée
   }
   return moteurFIR; // la promesse (partagée pour ce contexte) est renvoyée à l'appelant
@@ -1004,7 +1009,8 @@ function majMoteur(){ // affiche le moteur de rendu RÉELLEMENT utilisé par cha
   const t=[0,1,2].map(i=>{ // pour chaque source A, B, C
     const n=nodes[i]; // nœud de la source dans le graphe de lecture courant
     if(!n) return "ABC"[i]+" : —"; // pas de graphe : source non chargée ou lecture arrêtée
-    return "ABC"[i]+" : "+(n.fir?"FIR maison":"ConvolverNode (repli)"); // AudioWorklet noyau-fir ou convolveur historique, selon le nœud actif
+    if(n.fir) return "ABC"[i]+" : FIR maison (module "+(moteurCharge||"blob")+")"; // AudioWorklet noyau-fir, chargé en blob: ou en data: (V4.10) selon l'acceptation du navigateur
+    return "ABC"[i]+" : ConvolverNode (repli"+(firErreur?" — "+firErreur:"")+")"; // convolveur historique, avec le motif des refus s'il est connu
   });
   $("moteurInfo").textContent="Moteur de rendu · "+t.join(" · "); // ligne d'état du module 4
 }
