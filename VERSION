@@ -1,2 +1,2 @@
-"4.10"
-version 4.10 : page locale file:// — module FIR rechargé en URL data: si le blob: est refusé par Edge/Chromium, indicateur précisant le genre d'URL et le motif d'un repli — 12/12/2026
+"4.11"
+version 4.11 : export CSV au choix positions mesurées ou grille interpolée (pas d'azimut et d'élévation réglables, densité azimutale comprimée en cos(élévation) vers les pôles) — 14/12/2026
