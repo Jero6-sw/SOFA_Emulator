@@ -37,6 +37,9 @@ function run(){ // exécute tous les cas de test et renvoie le rapport
   const iComp=html.indexOf("<h2>Compatibilités</h2>"); // position du bloc Compatibilités (V4.9)
   verif("bloc Compatibilités présent APRÈS les Notes", true, iNotes>=0 && iComp>iNotes); // V4.9 : la carte Compatibilités suit la carte Notes
   verif("indicateur du moteur de rendu (FIR maison / ConvolverNode) présent dans le module 4", true, html.includes("id=\"moteurInfo\"") && html.includes("majMoteur")); // V4.9 : la ligne d'état du module 4 et sa fonction de mise à jour doivent exister
+  // ---- 4ter. V4.11 : export CSV mesuré ou grille interpolée aux pas réglables ----
+  verif("sélecteur de mode d'export CSV (mesurées/interpolées) et champs de pas présents", true, html.includes("id=\"csvMode\"") && html.includes("id=\"pasAz\"") && html.includes("id=\"pasEl\"") && /value="mes"/.test(html) && /value="interp"/.test(html)); // V4.11 : le mode et les deux pas d'angle doivent exister dans la carte 1
+  verif("grille interpolée : compression azimutale en cos(élévation) vers les pôles", true, html.includes("grilleInterpolee") && html.includes("Math.cos(el*Math.PI/180)")); // V4.11 : moins de points vers le zénith, comme les grilles de mesure
   // ---- 4. ordre des cases dans les blocs source : rotation puis fondu dessous ----
   const iRot=html.indexOf("id=\"rot${i}\""); // position de la case de rotation automatique dans le gabarit
   const iLiss=html.indexOf("id=\"liss${i}\""); // position de la case de fondu dans le même gabarit
@@ -53,9 +56,9 @@ function run(){ // exécute tous les cas de test et renvoie le rapport
   verif("nombre de lignes de script sans commentaire (tolérances documentées)", 0, sansCommentaire, 0); // contrainte permanente : un commentaire français par ligne de code
   // ---- 6. numéro de version affiché ----
   const version=(js.match(/const VERSION="([^"]*)"/)||[])[1]; // constante de version du script
-  verif("constante VERSION du script", "4.10", version); // la version publiée et le banc doivent être alignés
+  verif("constante VERSION du script", "4.11", version); // la version publiée et le banc doivent être alignés
   const passes=cas.filter(c=>c.ok).length; // nombre de vérifications réussies
-  return { test:"Structure du fichier publié (V4.10)", passes, echecs:cas.length-passes, mesures:{lignesScript:lignes.length, ids:ids.length, erreurSyntaxe}, cas }; // rapport complet avec mesures
+  return { test:"Structure du fichier publié (V4.11)", passes, echecs:cas.length-passes, mesures:{lignesScript:lignes.length, ids:ids.length, erreurSyntaxe}, cas }; // rapport complet avec mesures
 }
 
 if (typeof module!=="undefined" && module.exports) module.exports={run}; // export Node.js
