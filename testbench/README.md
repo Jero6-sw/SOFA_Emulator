@@ -1,12 +1,12 @@
-# Testbench — SOFA_Emulator v4.9
+# Testbench — SOFA_Emulator v4.10
 
 Banc d'essai de [SOFA_Emulator.html](../SOFA_Emulator.html), organisé en **trois générations de campagnes** :
 
 - **Génération 1 (V2.0, 29/10/2026)** — tests des fondations : lecteur NetCDF-3, extraction SOFA, codage float16/float32, rééchantillonnage, métriques ITD/ILD, sur une copie figée des algorithmes (`app_fonctions.js`) et un fichier SOFA synthétique embarqué ;
 - **Génération 2 (V4.4, 12/12/2026)** — campagnes de la chaîne des 7 étapes, de l'égalisation en champ diffus et de la structure du fichier, **extraites à la volée du script publié** : elles testent toujours l'état réel du dépôt, aucune copie manuelle à maintenir ;
-- **Génération 3 (V4.6/V4.7, 12/12/2026)** — campagne du **moteur de convolution FIR maison** (AudioWorklet `noyau-fir`, miroir de la cible DSP/FPGA) : le processeur est extrait du gabarit `CODE_NOYAU_FIR` et piloté **bloc par bloc** dans une machine virtuelle (stubs `AudioWorkletProcessor` et `registerProcessor`), côté worklet et côté thread principal ; depuis la V4.7, vérifie aussi le **réenregistrement du processeur sur un contexte audio recréé** (le sélecteur de fréquence d'échantillonnage recrée le contexte : l'ancienne promesse d'enregistrement, périmée, laissait la lecture morte).
+- **Génération 3 (V4.6/V4.7, 12/12/2026)** — campagne du **moteur de convolution FIR maison** (AudioWorklet `noyau-fir`, miroir de la cible DSP/FPGA) : le processeur est extrait du gabarit `CODE_NOYAU_FIR` et piloté **bloc par bloc** dans une machine virtuelle (stubs `AudioWorkletProcessor` et `registerProcessor`), côté worklet et côté thread principal ; depuis la V4.7, vérifie aussi le **réenregistrement du processeur sur un contexte audio recréé** (le sélecteur de fréquence d'échantillonnage recrée le contexte : l'ancienne promesse d'enregistrement, périmée, laissait la lecture morte) ; depuis la V4.10, le **rechargement en URL data:** d'un module refusé en blob: (page locale file:// sur Edge/Chromium : le chargeur de worklet refuse l'origine nulle blob:null/…, pas Firefox).
 
-Au total : **160 vérifications actives, 0 échec** (102 génération 1 + 34 génération 2 + 24 génération 3). S'y ajoute la campagne V4.5 du lissage, **archivée** (19 vérifications) : le module de lissage à paliers qu'elle testait a été remplacé par le moteur FIR maison en V4.6, elle ne s'exécute plus contre le fichier courant.
+Au total : **163 vérifications actives, 0 échec** (102 génération 1 + 34 génération 2 + 27 génération 3). S'y ajoute la campagne V4.5 du lissage, **archivée** (19 vérifications) : le module de lissage à paliers qu'elle testait a été remplacé par le moteur FIR maison en V4.6, elle ne s'exécute plus contre le fichier courant.
 
 ## Contenu
 
@@ -15,7 +15,7 @@ Au total : **160 vérifications actives, 0 échec** (102 génération 1 + 34 gé
 | `extraire_script.js` | 2 | Bibliothèque d'extraction : lit le script de `../SOFA_Emulator.html`, en découpe les fonctions et compile des machines virtuelles avec stubs d'interface (`$`, `sofa`) |
 | `test_chaine_coefficients.js` | 2 | Non-régression de la chaîne des 7 étapes : énergies aux distances de référence, gain 1/r neutralisé, troncature, longueurs 767/557, point neutre V4.2, égalisation neutre, float16 (12 vérifications) |
 | `test_eq_champ_diffus.js` | 2 | Égalisation en champ diffus (V4.4) : invariant eq·D = 1 bin à bin, mapping `earSwap`, garde-fou des bins vides, shelf de test (énergie, ITD, grave) (10 vérifications) |
-| `test_moteur_fir.js` | 3 | Moteur de convolution FIR maison (V4.6/V4.7) : extraction du gabarit `CODE_NOYAU_FIR`, premier noyau direct, loi de convergence `act + (cib − act)/restant` en P blocs exactement, premier pas 1/32 du saut, reprise depuis l'état courant, quantification float16 bit à bit, continuité inter-blocs (retard > 128), changement de longueur, case décochée, arrêt, message d'installation côté page, repli ConvolverNode et **réenregistrement du processeur par contexte audio (correction V4.7)** (24 vérifications) |
+| `test_moteur_fir.js` | 3 | Moteur de convolution FIR maison (V4.6 → V4.10) : extraction du gabarit `CODE_NOYAU_FIR`, premier noyau direct, loi de convergence `act + (cib − act)/restant` en P blocs exactement, premier pas 1/32 du saut, reprise depuis l'état courant, quantification float16 bit à bit, continuité inter-blocs (retard > 128), changement de longueur, case décochée, arrêt, message d'installation côté page, repli ConvolverNode, **réenregistrement du processeur par contexte audio (correction V4.7)** et **rechargement en URL data: d'un module refusé en blob: (page locale file:// sur Edge/Chromium, correction V4.10)** (27 vérifications) |
 | `test_structure.js` | 2 | Structure du fichier publié : syntaxe, 7 étapes, identifiants sans doublon, cases attendues, bouton « Position aléatoire » V4.8 (présence, grisage pendant la rotation), bloc Compatibilités et indicateur de moteur du module 4 (V4.9), ordre rotation → fondu, commentaire par ligne (worklet compris), VERSION (12 vérifications) |
 | `test_lissage_coefficients.js` | 2 | **Archivée (V4.5)** — lissage temporel des coefficients par paliers de 12 ms : s'applique au module V4.5, remplacé par le moteur FIR maison en V4.6 (19 vérifications, ne pas exécuter contre le fichier courant) |
 | `app_fonctions.js` | 1 | Bibliothèque figée des algorithmes V2.0 (parseur NetCDF-3, extraction SOFA, HRIR, rééchantillonnage sinc/linéaire, codage float16/32), sans dépendance au DOM |
@@ -66,7 +66,7 @@ Les campagnes sont ainsi **déterministes** (aucun aléatoire, aucune horloge, a
 - longueurs 767 (= N + L_PROX − 1) et 557 (= 767 × 32/44,1 arrondi) ;
 - invariant de l'égalisation $eq(k) \cdot D(k) = 1$ bin à bin, par oreille, avec et sans `earSwap` ;
 - loi de convergence du moteur FIR : $h \leftarrow h + (h_\text{cible} - h)/r$ à chaque bloc de 128 échantillons, $r$ décrémenté de $P = 32$ à 1 — convergence exacte en $P$ blocs, premier pas = $1/P$ du saut, reprise depuis l'état courant, coefficients fondus sur la grille float16 ;
-- un seul enregistrement du module AudioWorklet **par contexte audio** (promesse partagée), et un nouvel enregistrement à chaque contexte recréé (correction V4.7).
+- un seul enregistrement du module AudioWorklet **par contexte audio** (promesse partagée), un nouvel enregistrement à chaque contexte recréé (correction V4.7) et, depuis la V4.10, un blob: refusé retenté en URL data: portant exactement le code du processeur (motif du repli mémorisé si double refus).
 
 ## Comment lire les résultats
 
@@ -113,4 +113,4 @@ Les campagnes sont ainsi **déterministes** (aucun aléatoire, aucune horloge, a
 
 ### Reproductibilité
 
-Les trois générations sont **déterministes** : aucun aléatoire, aucune horloge, aucun accès réseau. Deux exécutions successives produisent des JSON identiques — les rapports archivés dans `results/` correspondent donc exactement aux scripts de cette version (V4.9, 12/12/2026).
+Les trois générations sont **déterministes** : aucun aléatoire, aucune horloge, aucun accès réseau. Deux exécutions successives produisent des JSON identiques — les rapports archivés dans `results/` correspondent donc exactement aux scripts de cette version (V4.10, 12/12/2026).
