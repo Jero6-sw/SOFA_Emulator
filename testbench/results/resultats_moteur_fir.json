@@ -1,6 +1,6 @@
 {
-  "test": "Moteur de convolution FIR maison (V4.6/V4.7)",
-  "passes": 24,
+  "test": "Moteur de convolution FIR maison (V4.6/V4.7/V4.10)",
+  "passes": 27,
   "echecs": 0,
   "cas": [
     {
@@ -143,6 +143,24 @@
     },
     {
       "nom": "contexte recréé : le processeur est réenregistré sur le nouveau contexte (correction V4.7)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "blob: refusé (page locale Edge/Chromium) : rechargement en URL data: et moteur FIR actif (correction V4.10)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "l'URL data: porte EXACTEMENT le code du processeur (décodage identique)",
+      "attendu": true,
+      "obtenu": true,
+      "ok": true
+    },
+    {
+      "nom": "double refus : repli ConvolverNode et motif complet mémorisé pour l'indicateur du module 4",
       "attendu": true,
       "obtenu": true,
       "ok": true
