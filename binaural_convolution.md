@@ -1,6 +1,6 @@
 # Convolution binaurale — principe, traitement mathématique et implémentations
 
-**SOFA_Emulator v4.10** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
+**SOFA_Emulator v4.11** · 12/12/2026 · [Jero6-sw/SOFA_Emulator](https://github.com/Jero6-sw/SOFA_Emulator)
 
 Ce document détaille la convolution binaurale telle qu'utilisée par l'émulateur : principe physique et mathématique, synoptique général du traitement, implémentation en **JavaScript/Web Audio** (celle du fichier `SOFA_Emulator.html`), et volet **DSP/FPGA** pour une éventuelle réalisation matérielle.
 
@@ -287,5 +287,5 @@ Le moteur Web V4.6 (§3.1) **est** l'implémentation embarquée : convolution FI
 
 ---
 
-*L'émulateur applique ce traitement dans `SOFA_Emulator.html` (fonctions `getHRIR`/étape 1 puis `traiterHRIR`/étapes 2–7, `hrirBuffer`, `startGraph`, `applyHRIR`, `installerNoyau` et le processeur `noyau-fir`), chaque ligne de script commentée en français. La chaîne en 7 étapes est partagée par la lecture, l'export WAV et l'export CSV. Le CSV hexadécimal exporté (float32/float16, longueur tronquée ou complète) constitue un vecteur de test « golden model » pour toute réalisation DSP/FPGA — le moteur de lecture V4.6 étant déjà la transcription exacte de la cible.*
+*L'émulateur applique ce traitement dans `SOFA_Emulator.html` (fonctions `getHRIR`/étape 1 puis `traiterHRIR`/étapes 2–7, `hrirBuffer`, `startGraph`, `applyHRIR`, `installerNoyau` et le processeur `noyau-fir`), chaque ligne de script commentée en français. La chaîne en 7 étapes est partagée par la lecture, l'export WAV et l'export CSV. Le CSV hexadécimal exporté (float32/float16, longueur tronquée ou complète) constitue un vecteur de test « golden model » pour toute réalisation DSP/FPGA — le moteur de lecture V4.6 étant déjà la transcription exacte de la cible. Depuis la V4.11, l'export propose au choix les positions mesurées du fichier ou une grille interpolée aux pas d'azimut et d'élévation réglables (1° à 45°, anneaux d'élévation dans l'étendue du fichier, densité d'azimuts comprimée en cos(élévation) vers les pôles — moins de points au zénith, comme les grilles de mesure) ; chaque position interpolée passe par la même interpolation 3 points que la lecture puis par la chaîne complète des 7 étapes, le golden model est donc préservé dans les deux modes.*
 
