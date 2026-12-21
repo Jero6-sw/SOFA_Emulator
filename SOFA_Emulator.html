@@ -184,7 +184,7 @@
         · Fichiers SOFA <b>NetCDF-3</b> (classic / 64-bit offset), le format standard des jeux HRTF publics (ARI, MIT-KEMAR, SADIE, RIEC, LISTEN…).<br>
         · Fichiers HDF5/NetCDF-4 non lus&nbsp;: convertissez avec <code>scipy.io.netcdf</code> ou <code>netCDF4</code> (<code>sofa → netcdf3</code>).<br>
         · Chaque son est mixé en mono, filtré par ses propres HRIR (convolution), puis le mixage des 3 sources sort sur la même paire stéréo.<br>
-        · Codage 16 bits&nbsp;: les coefficients sont quantifiés en demi-précision IEEE-754 avant convolution, export WAV et CSV (test d'écoute du codage).<br>
+        · Codage 16 bits&nbsp;: les coefficients sont quantifiés en demi-précision IEEE-754 avant convolution et export WAV (test d'écoute du codage)&nbsp;; l'export CSV, lui, est toujours en entiers 16 bits signés Q1.15 (le format du FPGA, cf. convert_csv2vhdl).<br>
         · Distance de rendu&nbsp;: modèle paramétrique de proximité (sphère rigide, gain 1/r + filtres de proximité des graves à 350 Hz appliqués à phase nulle, Duda &amp; Martens 1998) intégré aux coefficients par prétraitement — réglée en pourcentage de la distance de mesure au curseur de l'étape 2 (1&nbsp;% à 200&nbsp;%, 100&nbsp;% = distance de mesure de la HRTF&nbsp;: point neutre exact, gain 1/r nul et filtres inactifs, décocher la case de l'étape 6 n'y change rien&nbsp;; 1&nbsp;% permettant de tester la dégradation en extrême proche, toutes les corrections restant bornées à ±15&nbsp;dB) — coefficient d'ombre K réglable au second curseur de l'étape 2 (défaut 1,5 ; 1 = géométrie pure, 2–2,5 = données de Brungart) — gain 1/r neutralisable par la case à cocher de l'étape 6 — actif en lecture, export WAV et export CSV.<br>
         · Analyse spectrale temps réel (module 4)&nbsp;: bargraph stéréo du mixage en sortie (30 Hz à 16 kHz, −80 à 0 dB, canal gauche en bleu et canal droit en orange) avec maxima glissants sur 3 s, bouton lecture/stop dupliqué sous le bargraph et métriques ITD / ILD de la source sélectionnée recalculées à 300 Hz et 1 kHz (signe + : avance ou niveau supérieur à l'oreille gauche) — purement visuelles, sans effet sur le son ni sur les exports&nbsp;; depuis la V4.9, la ligne « Moteur de rendu » affiche le moteur réellement utilisé par chaque source (FIR maison ou ConvolverNode de repli), remise à zéro à l'arrêt.<br>
         · Chaîne de traitement des coefficients en 7 étapes (acquisition, prétraitement 2a égalisation en champ diffus + 2b filtres de proximité, rééchantillonnage, troncature temporelle, normalisation d'énergie, gain de distance, quantification) — la normalisation est calculée sur la longueur finale vers une énergie de 2 (unitaire par oreille en moyenne), l'amplitude reste donc constante quel que soit le nombre d'échantillons et la sortie stéréo est au niveau de l'entrée mono envoyée direct sur les deux oreilles&nbsp;; identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.<br>
@@ -1056,7 +1056,7 @@ for(let i=0;i<3;i++){ // pour chaque source (A, B, C)
   };
 }
 
-/* ---- export CSV : tous les coefficients HRIR, valeurs hexadécimales, float32 ou float16 ---- */
+/* ---- export CSV : tous les coefficients HRIR, valeurs entières 16 bits signées Q1.15 ---- */
 function grilleInterpolee(){ // V4.11 : grille de positions interpolées aux pas demandés (densité azimutale comprimée en cos(élévation) : toujours moins de points vers le zénith, comme les grilles de mesure)
   const pasAz=Math.min(45,Math.max(1,Math.round(+$("pasAz").value)||5)); // pas d'azimut en degrés, borné à 1..45 (défaut 5)
   const pasEl=Math.min(45,Math.max(1,Math.round(+$("pasEl").value)||5)); // pas d'élévation en degrés, borné à 1..45 (défaut 5)
@@ -1077,7 +1077,7 @@ $("csv").onclick=()=>{ // bouton d'export CSV complet
   const grille=interp?grilleInterpolee():null; // grille interpolée et pas effectifs (mode interpolé uniquement)
   const nbPos=interp?grille.pos.length:sofa.M; // nombre de lignes de l'export
   if(interp&&nbPos>5000){ msg(`Export CSV interpolé : ${nbPos} positions, trop pour un seul fichier — augmentez les pas d'azimut/élévation.`); return; } // garde-fou : au-delà de 5000 positions, l'export est refusé avec un conseil
-  const hex = use16() ? h2hex : f2hex; // encodeur retenu : 4 chiffres hexa (float16) ou 8 (float32)
+  const q115 = v => Math.max(-32768, Math.min(32767, Math.round(v*32768))); // encodeur Q1.15 : entier 16 bits signé = coefficient × 32768, saturé (format direct du package VHDL pkg_coeffs.vhd)
   const {M,N,R}=sofa; // raccourcis de dimensions
   const srOut=targetSr(); // fréquence d'échantillonnage cible (sélecteur)
   const resampled = srOut!==sofa.sr; // vrai si les coefficients doivent être rééchantillonnés
@@ -1093,7 +1093,7 @@ $("csv").onclick=()=>{ // bouton d'export CSV complet
   const lines=[ // lignes de métadonnées (commentaires) + ligne d'en-tête
     "# Export complet des HRIR du fichier SOFA (SOFA_Emulator v"+VERSION+")", // titre avec version
     lignePos, // dimensions, fréquence et mode d'export
-    use16() ? "# valeurs: float16 IEEE-754 big-endian en hexadecimal (ex. 3c00 = 1.0)" : "# valeurs: float32 IEEE-754 big-endian en hexadecimal (ex. 3f800000 = 1.0)", // format des valeurs selon le sélecteur
+    "# valeurs: entier 16 bits signe Q1.15 (valeur = coefficient x 32768, ex. 16384 = 0.5)", // format des valeurs : quantification Q1.15, interpretation directe par le module VBA vers pkg_coeffs.vhd
     "# coordonnees: azimut/élévation en degres, convention SOFA (azimut antihoraire, 90=gauche)", // convention des coordonnées
     "# canaux: recepteur 1 = "+(sofa.earSwap?"droite (fichier inverse)":"gauche")+", recepteur 2 = "+(sofa.earSwap?"gauche":"droite"), // ordre réel des oreilles
     "# distance de rendu: "+$("dist").value+" % (modele de proximite parametrique: gain 1/r + filtres de proximite graves "+FREQ_PROX+" Hz, sphere rigide, Duda & Martens 1998"+($("gdist").checked?"":", gain 1/r neutralise")+")", // distance en pourcentage, état du gain et modèle de proximité appliqués à toutes les lignes
@@ -1116,17 +1116,17 @@ $("csv").onclick=()=>{ // bouton d'export CSV complet
     }
     const row=[m, azCSV, elUI]; // colonnes : indice, azimut SOFA, élévation
     const t=traiterHRIR(L0, R0, azUI, elUI, srOut); // ÉTAPES 2 à 7 — la même chaîne que la lecture et l'export WAV
-    for(let n=0;n<t.N;n++) row.push(hex(t.L[n])); // canal gauche en hexadécimal (float32 ou float16 selon le sélecteur : étape 7)
-    for(let n=0;n<t.N;n++) row.push(hex(t.R[n])); // canal droit en hexadécimal
+    for(let n=0;n<t.N;n++) row.push(q115(t.L[n])); // canal gauche : entier 16 bits signé Q1.15
+    for(let n=0;n<t.N;n++) row.push(q115(t.R[n])); // canal droit : entier 16 bits signé Q1.15
     lines.push(row.join(",")); // ajout de la ligne CSV
   }
   const blob=new Blob([lines.join("\n")],{type:"text/csv"}); // assemblage du fichier texte
   const a=document.createElement("a"); // lien de téléchargement invisible
   a.href=URL.createObjectURL(blob); // objet-URL du blob
-  a.download=`hrir_${interp?"interpole_"+nbPos:"complet_"+M}positions_${srOut}Hz_${use16()?"float16":"float32"}_hex.csv`; // nom du fichier (mode, nombre de positions, fréquence et précision incluses)
+  a.download=`hrir_${interp?"interpole_"+nbPos:"complet_"+M}positions_${srOut}Hz_int16q15.csv`; // nom du fichier (mode, nombre de positions, fréquence et format incluses)
   a.click(); // déclenche le téléchargement
   URL.revokeObjectURL(a.href); // libère la mémoire de l'objet-URL
-  msg(`Export CSV : ${nbPos} positions ${interp?"interpolées (pas "+grille.pasAz+"°/"+grille.pasEl+"°, azimuts comprimés en cos(élévation))":"mesurées"} × ${2*Nc} coefficients ${use16()?"float16":"float32"} hexadécimaux${resampled?` rééchantillonnés à ${srOut} Hz`:""}.`,true); // confirmation avec le mode et les pas
+  msg(`Export CSV : ${nbPos} positions ${interp?"interpolées (pas "+grille.pasAz+"°/"+grille.pasEl+"°, azimuts comprimés en cos(élévation))":"mesurées"} × ${2*Nc} coefficients entiers Q1.15 (16 bits signés)${resampled?` rééchantillonnés à ${srOut} Hz`:""}.`,true); // confirmation avec le mode et les pas
 };
 
 /* ---- export WAV : rendu hors ligne du mixage des sources ---- */
