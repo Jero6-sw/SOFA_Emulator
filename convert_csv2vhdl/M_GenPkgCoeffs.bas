@@ -361,7 +361,13 @@ Private Sub ListeAzAnneau(el As Double, azs() As Double, nAz As Long)
   Next i
   nAz = 0
   For i = 0 To nb - 1                          ' dedoublonnage (tolerance 0.005 deg)
-    If nAz = 0 Or Abs(brut(i) - azs(nAz - 1)) > 0.005 Then
+    ' attention : VBA n'evalue pas Or en court-circuit ; ne jamais indexer
+    ' azs(nAz - 1) tant que nAz = 0 (sinon erreur 9, indice hors limites)
+    If nAz = 0 Then
+      nAz = nAz + 1
+      ReDim Preserve azs(0 To 0)               ' premier azimut accepte
+      azs(0) = brut(i)
+    ElseIf Abs(brut(i) - azs(nAz - 1)) > 0.005 Then
       nAz = nAz + 1
       ReDim Preserve azs(0 To nAz - 1)         ' extension progressive
       azs(nAz - 1) = brut(i)
@@ -379,6 +385,9 @@ Private Sub RemplitAnneau(el As Double, polaire As Boolean, azs() As Double, nom
     ReDim azs(0 To 0): azs(0) = 90#: nAz = 1   ' azimut conventionnel unique
   Else
     ListeAzAnneau el, azs, nAz                 ' liste reelle de l'anneau
+  End If
+  If nAz = 0 Then
+    Err.Raise 5145, , "Aucune position du CSV a l'elevation " & el & " deg (anneau vide)"
   End If
   For dec = 0 To 2                             ' arrondi croissant : entier, 1 decimale, 2 decimales
     ReDim noms(0 To nAz - 1)
@@ -574,6 +583,25 @@ Public Sub GenererPkgCoeffs()
       nSel = nSel - 1: r = r - 1
     End If
   Next r
+  k = 0                                           ' validation : chaque elevation demandee
+  s = ""                                          ' doit correspondre a un anneau du CSV
+  For r = 0 To nSel - 1
+    j = 0                                         ' anneau correspondant trouve ?
+    For i = 0 To nA - 1
+      If Abs(selEl(r) - elAnneaux(i)) <= TOL_ELEV Then j = 1: Exit For
+    Next i
+    If j = 1 Then
+      selEl(k) = selEl(r): k = k + 1              ' elevation valide, on la garde
+    Else
+      s = s & IIf(s <> "", ", ", "") & Trim$(Str$(selEl(r)))
+    End If
+  Next r
+  If s <> "" Then MsgBox "Elevations absentes du CSV, anneaux ignores : " & s, vbExclamation
+  nSel = k
+  If nSel = 0 Then
+    MsgBox "Aucune elevation demandee ne correspond au CSV.", vbCritical
+    Exit Sub
+  End If
 
   On Error GoTo ErreurFichier                     ' ecriture impossible (chemin, droits, disque)
   nbVec = 0: maxCnt = 0
@@ -675,8 +703,10 @@ Public Sub GenererPkgCoeffs()
         items(nIt) = "  C_LEFT_COEF_" & noms(j) & "_ELV_" & TagAnneau(selEl(r)): nIt = nIt + 1
       End If
     Next j
-    If nAz > 1 And Abs(azs(nAz - 1) - 180#) < 1E-09 Then ' pole arriere partage
-      items(nIt) = "  C_LR_COEF_180_ELV_" & TagAnneau(selEl(r)): nIt = nIt + 1
+    If nAz > 1 Then                             ' VBA : And sans court-circuit, ne jamais
+      If Abs(azs(nAz - 1) - 180#) < 1E-09 Then  ' indexer azs(nAz - 1) avant ce test
+        items(nIt) = "  C_LR_COEF_180_ELV_" & TagAnneau(selEl(r)): nIt = nIt + 1
+      End If
     End If
     For j = nAz - 1 To 0 Step -1                  ' vecteurs droits par azimut decroissant
       If nAz > 1 And azs(j) <> 0# And Abs(azs(j) - 180#) > 1E-09 Then
