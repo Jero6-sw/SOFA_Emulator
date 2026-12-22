@@ -86,6 +86,9 @@
       <label class="row" style="margin-top:0">Pas d'élévation <span id="pasElV">5°</span></label>
       <input type="number" id="pasEl" min="1" max="45" step="1" value="5" disabled>
     </div>
+    <div style="flex:0 1 190px">
+      <div class="check" style="margin-top:24px" title="Même nombre d'azimuts à toutes les élévations (pôles exceptés) : anneaux égaux côté FPGA, cf. convert_csv2vhdl"><input type="checkbox" id="azUni" disabled><label for="azUni">Azimuts uniformes (anneaux égaux)</label></div>
+    </div>
   </div>
   <div class="msg" id="msg"></div>
 </div>
@@ -190,7 +193,7 @@
         · Chaîne de traitement des coefficients en 7 étapes (acquisition, prétraitement 2a égalisation en champ diffus + 2b filtres de proximité, rééchantillonnage, troncature temporelle, normalisation d'énergie, gain de distance, quantification) — la normalisation est calculée sur la longueur finale vers une énergie de 2 (unitaire par oreille en moyenne), l'amplitude reste donc constante quel que soit le nombre d'échantillons et la sortie stéréo est au niveau de l'entrée mono envoyée direct sur les deux oreilles&nbsp;; identique en lecture, export WAV et export CSV&nbsp;: voir binaural_convolution.md.<br>
         · Niveau de sortie depuis la V4.3&nbsp;: gain maître du mixage à l'unité (plus de marge de saturation) et case « Activer la spatialisation » à l'étape 1 — décochée, chaque son mono est envoyé direct sur les deux oreilles (noyau identité, l'export WAV suit, l'export CSV est désactivé)&nbsp;: référence exacte du même fichier joué par un player, pour comparer à l'écoute.<br>
         · Bouton « Position aléatoire » par source (V4.8)&nbsp;: tire azimut et élévation uniformes dans leurs plages (±180°, ±90°) et applique la direction immédiatement, pendant ou hors lecture&nbsp;; grisé tant que la source n'est pas chargée et pendant la rotation automatique de cette source (la rotation garde la main sur l'azimut).<br>
-        · Export CSV interpolé (V4.11)&nbsp;: le sélecteur de la carte 1 choisit entre les positions mesurées du fichier (tels quels) et une grille interpolée aux pas d'azimut et d'élévation réglables (1° à 45°, anneaux d'élévation dans l'étendue du fichier)&nbsp;; la densité d'azimuts de chaque anneau est comprimée en cos(élévation) — toujours moins de points vers le zénith, comme les grilles de mesure&nbsp;; chaque position passe par la même interpolation 3 points que la lecture puis par la chaîne complète des 7 étapes (golden model préservé)&nbsp;; garde-fou à 5000 positions par fichier.<br>
+        · Export CSV interpolé (V4.11)&nbsp;: le sélecteur de la carte 1 choisit entre les positions mesurées du fichier (tels quels) et une grille interpolée aux pas d'azimut et d'élévation réglables (1° à 45°, anneaux d'élévation dans l'étendue du fichier)&nbsp;; la densité d'azimuts de chaque anneau est comprimée en cos(élévation) — toujours moins de points vers le zénith, comme les grilles de mesure — sauf si la case « Azimuts uniformes » est cochée&nbsp;: même nombre d'azimuts à toutes les élévations (pôles exceptés), pour générer côté FPGA des anneaux égaux (par ex. 3 élévations × 24 positions au pas de 15°, cf. convert_csv2vhdl)&nbsp;; chaque position passe par la même interpolation 3 points que la lecture puis par la chaîne complète des 7 étapes (golden model préservé)&nbsp;; garde-fou à 5000 positions par fichier.<br>
         · Moteur de convolution FIR maison depuis la V4.6&nbsp;: en lecture, le ConvolverNode est remplacé par un AudioWorklet qui réplique exactement l'implémentation visée en DSP/FPGA (convolution directe, banc de coefficients actif + banc cible, historique d'entrée jamais réinitialisé) — les nouveaux coefficients sont chargés un par un dans le banc cible sans toucher au rendu, puis le banc actif converge bloc par bloc (fondu de 32 blocs de 128 échantillons ≈ 85 ms, case « Fondu des coefficients » par source sous la rotation, reprise depuis l'état courant si une nouvelle cible arrive en cours de transition, coefficients intermédiaires quantifiés sur la grille float16 du sélecteur de précision)&nbsp;; plus aucune réinitialisation du moteur à chaque changement de noyau&nbsp;: les craquements disparaissent&nbsp;; case décochée = bascule directe de la banque au bloc suivant (le comportement du FPGA actuel) — elle aussi propre, car les craquements historiques venaient de la reconstruction du ConvolverNode, pas du saut de coefficients&nbsp;; si l'AudioWorklet est indisponible (contexte non sécurisé ou vieux navigateur), repli automatique sur le ConvolverNode historique à bascule directe&nbsp;; depuis la V4.7, le moteur est réenregistré à chaque changement de fréquence d'échantillonnage (le contexte audio est recréé) et la création du nœud est défensive&nbsp;; depuis la V4.10, un module refusé en URL blob: (page locale file:// sur Edge/Chromium) est retenté en URL data:, et l'indicateur du module 4 précise le genre d'URL chargé et le motif d'un éventuel repli&nbsp;; exports WAV/CSV inchangés (mêmes coefficients cibles)&nbsp;: voir binaural_convolution.md.
       </div>
     </div>
@@ -1057,16 +1060,17 @@ for(let i=0;i<3;i++){ // pour chaque source (A, B, C)
 }
 
 /* ---- export CSV : tous les coefficients HRIR, valeurs entières 16 bits signées Q1.15 ---- */
-function grilleInterpolee(){ // V4.11 : grille de positions interpolées aux pas demandés (densité azimutale comprimée en cos(élévation) : toujours moins de points vers le zénith, comme les grilles de mesure)
+function grilleInterpolee(){ // V4.11 : grille de positions interpolées aux pas demandés (densité azimutale comprimée en cos(élévation) : toujours moins de points vers le zénith, comme les grilles de mesure ; case « Azimuts uniformes » : même nombre d'azimuts à toutes les élévations, pôles exceptés)
   const pasAz=Math.min(45,Math.max(1,Math.round(+$("pasAz").value)||5)); // pas d'azimut en degrés, borné à 1..45 (défaut 5)
   const pasEl=Math.min(45,Math.max(1,Math.round(+$("pasEl").value)||5)); // pas d'élévation en degrés, borné à 1..45 (défaut 5)
+  const uni=$("azUni").checked; // azimuts uniformes demandés : anneaux égaux pour le FPGA (cf. convert_csv2vhdl), sinon densité comprimée en cos(élévation)
   const pos=[]; // liste des (azimut UI, élévation UI) de la grille
   for(let e=Math.ceil(sofa.elMin/pasEl)*pasEl; e<=sofa.elMax+1e-9; e+=pasEl){ // anneaux d'élévation dans l'étendue mesurée du fichier, alignés sur le pas
     const el=Math.round(e*100)/100; // élévation de l'anneau, nettoyée des résidus flottants
-    const nAz=Math.max(1,Math.round(360/pasAz*Math.cos(el*Math.PI/180))); // nombre d'azimuts de l'anneau : comprimé en cos(élévation), un seul point au pôle
+    const nAz=Math.abs(el)>=90?1:Math.round(360/pasAz*(uni?1:Math.cos(el*Math.PI/180))); // nombre d'azimuts de l'anneau : comprimé en cos(élévation), ou le même partout si uniforme ; un seul point au pôle
     for(let k=0;k<nAz;k++) pos.push([-180+k*360/nAz, el]); // azimuts régulièrement répartis sur le tour complet (convention UI)
   }
-  return {pos, pasAz, pasEl}; // grille + pas effectifs appliqués
+  return {pos, pasAz, pasEl, uni}; // grille + pas effectifs appliqués + mode de densité
 }
 $("csvMode").onchange=()=>updateStats(); // bascule du mode d'export CSV (V4.11) : active ou neutralise les champs de pas
 $("pasAz").oninput=()=>{ $("pasAzV").textContent=$("pasAz").value+"°"; }; // étiquette du pas d'azimut
@@ -1088,7 +1092,7 @@ $("csv").onclick=()=>{ // bouton d'export CSV complet
   const methode = $("rsq")&&$("rsq").value==="linear" ? "interpolation lineaire" : "sinc fenetre (Blackman, 65 taps)"; // libellé de la méthode de rééchantillonnage
   const reech = resampled ? ` (reeschantillonnes depuis ${sofa.sr} Hz, ${methode})` : ""; // suffixe de rééchantillonnage le cas échéant
   const lignePos = interp // ligne « positions » des métadonnées selon le mode (V4.11)
-    ? "# positions: "+nbPos+" interpolees (pas "+grille.pasAz+" deg azimut / "+grille.pasEl+" deg elevation, azimuts comprimes en cos(elevation) vers les poles), "+R+" canaux × "+Nc+" echantillons, "+srOut+" Hz"+reech // grille interpolée : pas et compression azimutale documentés
+    ? "# positions: "+nbPos+" interpolees (pas "+grille.pasAz+" deg azimut / "+grille.pasEl+" deg elevation, azimuts "+(grille.uni?"uniformes a toutes les elevations (poles exceptes)":"comprimes en cos(elevation) vers les poles")+", "+R+" canaux × "+Nc+" echantillons, "+srOut+" Hz"+reech // grille interpolée : pas et mode de densité azimutale documentés
     : "# positions: "+sofa.M+" × "+sofa.R+" canaux × "+Nc+" echantillons, "+srOut+" Hz"+reech; // positions mesurées du fichier (tels quels)
   const lines=[ // lignes de métadonnées (commentaires) + ligne d'en-tête
     "# Export complet des HRIR du fichier SOFA (SOFA_Emulator v"+VERSION+")", // titre avec version
@@ -1126,7 +1130,7 @@ $("csv").onclick=()=>{ // bouton d'export CSV complet
   a.download=`hrir_${interp?"interpole_"+nbPos:"complet_"+M}positions_${srOut}Hz_int16q15.csv`; // nom du fichier (mode, nombre de positions, fréquence et format incluses)
   a.click(); // déclenche le téléchargement
   URL.revokeObjectURL(a.href); // libère la mémoire de l'objet-URL
-  msg(`Export CSV : ${nbPos} positions ${interp?"interpolées (pas "+grille.pasAz+"°/"+grille.pasEl+"°, azimuts comprimés en cos(élévation))":"mesurées"} × ${2*Nc} coefficients entiers Q1.15 (16 bits signés)${resampled?` rééchantillonnés à ${srOut} Hz`:""}.`,true); // confirmation avec le mode et les pas
+  msg(`Export CSV : ${nbPos} positions ${interp?"interpolées (pas "+grille.pasAz+"°/"+grille.pasEl+"°, azimuts "+(grille.uni?"uniformes à toutes les élévations":"comprimés en cos(élévation)")+")":"mesurées"} × ${2*Nc} coefficients entiers Q1.15 (16 bits signés)${resampled?` rééchantillonnés à ${srOut} Hz`:""}.`,true); // confirmation avec le mode, les pas et la densité azimutale
 };
 
 /* ---- export WAV : rendu hors ligne du mixage des sources ---- */
@@ -1172,7 +1176,7 @@ function refreshButtons(){ // active/désactive les boutons selon l'état
   for(let i=0;i<3;i++){ const off=!(sofa && sources[i].loaded); $("rot"+i).disabled=off; $("liss"+i).disabled=off; $("alea"+i).disabled=off || $("rot"+i).checked; } // rotation et fondu : SOFA + son de cette source ; bouton aléatoire (V4.8) en plus grisé pendant la rotation automatique
   $("csv").disabled=!sofa || !$("spat").checked; // l'export CSV nécessite le SOFA et la spatialisation active (les coefficients doivent être ceux qui jouent réellement)
   const interpCsv= !$("csv").disabled && $("csvMode").value==="interp"; // V4.11 : mode interpolé actif (export possible + option choisie)
-  $("csvMode").disabled=$("csv").disabled; $("pasAz").disabled=!interpCsv; $("pasEl").disabled=!interpCsv; // sélecteur de mode suit l'export ; les pas d'azimut/élévation ne sont actifs qu'en mode interpolé
+  $("csvMode").disabled=$("csv").disabled; $("pasAz").disabled=!interpCsv; $("pasEl").disabled=!interpCsv; $("azUni").disabled=!interpCsv; // sélecteur de mode suit l'export ; les pas d'azimut/élévation et la case d'uniformité ne sont actifs qu'en mode interpolé
 }
 const _origUpdate=updateStats; // conserve la fonction d'origine
 updateStats=function(){ _origUpdate(); refreshButtons(); majMetriques(); }; // chaque mise à jour des stats rafraîchit aussi les boutons et les métriques ITD / ILD
