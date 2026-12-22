@@ -105,14 +105,14 @@ Private Function F16(s As String) As Double
   For i = 1 To 4                             ' accumulation base 16 des 4 chiffres
     b = b * 16 + InStr("0123456789abcdef", LCase$(Mid$(s, i, 1))) - 1
   Next i
-  Dim sgn As Long, ex As Long, mt As Double  ' signe, exposant biais 15, mantisse
-  sgn = Int(b / 32768#)                      ' bit 15
+  Dim sign As Long, ex As Long, mt As Double  ' signe, exposant biais 15, mantisse
+  sign = Int(b / 32768#)                      ' bit 15
   ex = Int(b / 1024#) And 31                 ' bits 14..10
   mt = b - Int(b / 1024#) * 1024#            ' bits 9..0
   If ex = 0 Then                             ' denormal
-    F16 = (1 - 2 * sgn) * 2 ^ -14 * (mt / 1024#)
+    F16 = (1 - 2 * sign) * 2 ^ -14 * (mt / 1024#)
   Else                                       ' valeur normalisee
-    F16 = (1 - 2 * sgn) * 2 ^ (ex - 15) * (1 + mt / 1024#)
+    F16 = (1 - 2 * sign) * 2 ^ (ex - 15) * (1 + mt / 1024#)
   End If
 End Function
 
@@ -123,14 +123,14 @@ Private Function F32hex(s As String) As Double
   For i = 1 To 8                             ' accumulation base 16 des 8 chiffres
     b = b * 16 + InStr("0123456789abcdef", LCase$(Mid$(s, i, 1))) - 1
   Next i
-  Dim sgn As Long, ex As Long, mt As Double  ' signe, exposant biais 127, mantisse
-  sgn = Int(b / 2147483648#)                 ' bit 31
+  Dim sign As Long, ex As Long, mt As Double  ' signe, exposant biais 127, mantisse
+  sign = Int(b / 2147483648#)                 ' bit 31
   ex = Int(b / 8388608#) And 255             ' bits 30..23
   mt = b - Int(b / 8388608#) * 8388608#      ' bits 22..0
   If ex = 0 Then                             ' denormal
-    F32hex = (1 - 2 * sgn) * 2 ^ -126 * (mt / 8388608#)
+    F32hex = (1 - 2 * sign) * 2 ^ -126 * (mt / 8388608#)
   Else                                       ' valeur normalisee
-    F32hex = (1 - 2 * sgn) * 2 ^ (ex - 127) * (1 + mt / 8388608#)
+    F32hex = (1 - 2 * sign) * 2 ^ (ex - 127) * (1 + mt / 8388608#)
   End If
 End Function
 
